@@ -151,11 +151,12 @@ func TestDebugEventsPrintsMatchingEvents(t *testing.T) {
 	if len(lines) != 2 {
 		t.Fatalf("printed %d lines:\n%s", len(lines), r.out.String())
 	}
-	want := "14:52:01.234 open(r)        pid=4242   signing=com.apple.cat team=- " + canon
+	at := t0.In(time.Local).Format("15:04:05.000")
+	want := at + " open(r)         pid=4242   signing=com.apple.cat team=- " + canon
 	if lines[0] != want {
 		t.Errorf("line 1 = %q\n   want %q", lines[0], want)
 	}
-	if !strings.HasPrefix(lines[1], "14:52:01.234 clone ") || !strings.HasSuffix(lines[1], canon+" -> /private/tmp/stolen/x.bin") {
+	if !strings.HasPrefix(lines[1], at+" clone ") || !strings.HasSuffix(lines[1], canon+" -> /private/tmp/stolen/x.bin") {
 		t.Errorf("line 2 = %q", lines[1])
 	}
 
@@ -347,11 +348,11 @@ func TestFormatEventVariants(t *testing.T) {
 	e := openEvent("/x/a")
 	e.Op, e.Modified = event.OpClose, true
 	e.Process.TeamID = "ABCDE12345"
-	if got := formatEvent(e); !strings.Contains(got, "close(modified)") || !strings.Contains(got, "team=ABCDE12345") {
+	if got := formatEvent(e, time.UTC); !strings.Contains(got, "close(modified) pid=") || !strings.Contains(got, "team=ABCDE12345") {
 		t.Errorf("formatEvent = %q", got)
 	}
 	e.Process.SigningID = ""
-	if got := formatEvent(e); !strings.Contains(got, "signing=-") {
+	if got := formatEvent(e, time.UTC); !strings.Contains(got, "signing=-") {
 		t.Errorf("empty signing ID: %q", got)
 	}
 }
@@ -447,5 +448,12 @@ func TestVerboseShowsSourceLogs(t *testing.T) {
 		if logged != verbose {
 			t.Errorf("verbose=%v: source logs shown = %v\n%s", verbose, logged, errOut.String())
 		}
+	}
+}
+
+func TestFormatEventUsesTheGivenZone(t *testing.T) {
+	sast := time.FixedZone("SAST", 2*60*60)
+	if got := formatEvent(openEvent("/x/a"), sast); !strings.HasPrefix(got, "16:52:01.234 ") {
+		t.Errorf("in SAST: %q", got)
 	}
 }

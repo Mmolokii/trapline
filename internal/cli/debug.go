@@ -186,7 +186,7 @@ func runDebugEvents(ctx context.Context, out, errOut io.Writer, deps debugDeps, 
 				if err := enc.Encode(e); err != nil {
 					return err
 				}
-			} else if _, err := fmt.Fprintln(out, formatEvent(e)); err != nil {
+			} else if _, err := fmt.Fprintln(out, formatEvent(e, time.Local)); err != nil {
 				return err
 			}
 		case <-tick.C:
@@ -214,9 +214,10 @@ func concerns(e event.Event, names map[string]bool) bool {
 	return false
 }
 
-// formatEvent renders one event on one line:
-// time, op (with access for opens), pid, signing ID, team ID, path(s).
-func formatEvent(e event.Event) string {
+// formatEvent renders one event on one line: time (in loc; --json has the
+// full timestamp), op (with access for opens), pid, signing ID, team ID,
+// path(s).
+func formatEvent(e event.Event, loc *time.Location) string {
 	op := e.Op.String()
 	switch {
 	case e.Op == event.OpOpen:
@@ -225,8 +226,8 @@ func formatEvent(e event.Event) string {
 		op += "(modified)"
 	}
 	signing, team := orDash(e.Process.SigningID), orDash(e.Process.TeamID)
-	line := fmt.Sprintf("%s %-14s pid=%-6d signing=%s team=%s %s",
-		e.Time.UTC().Format("15:04:05.000"), op, e.Process.PID, signing, team, e.File.Path)
+	line := fmt.Sprintf("%s %-15s pid=%-6d signing=%s team=%s %s",
+		e.Time.In(loc).Format("15:04:05.000"), op, e.Process.PID, signing, team, e.File.Path)
 	if e.DestPath != "" {
 		line += " -> " + e.DestPath
 	}
