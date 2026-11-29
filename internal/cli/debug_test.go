@@ -40,7 +40,7 @@ func (f *fakeDeps) deps(euid int) debugDeps {
 			return f.fake, nil
 		},
 		healthEvery: 5 * time.Millisecond,
-		termProgram: "ghostty",
+		terminalApp: func() string { return "Ghostty.app" },
 	}
 }
 
@@ -104,7 +104,7 @@ func startDebug(t *testing.T, d debugDeps, paths []string, asJSON bool) runResul
 	t.Helper()
 	ctx, cancel := context.WithCancel(context.Background())
 	r := runResult{out: &syncWriter{}, errOut: &syncWriter{}, done: make(chan error, 1), cancel: cancel}
-	go func() { r.done <- runDebugEvents(ctx, r.out, r.errOut, d, paths, asJSON) }()
+	go func() { r.done <- runDebugEvents(ctx, r.out, r.errOut, d, debugOptions{paths: paths, json: asJSON}) }()
 	t.Cleanup(cancel)
 	return r
 }
@@ -196,7 +196,7 @@ func TestDebugEventsJSON(t *testing.T) {
 
 func TestDebugEventsNeedsRoot(t *testing.T) {
 	f := newFakeDeps()
-	err := runDebugEvents(context.Background(), &syncWriter{}, &syncWriter{}, f.deps(501), []string{"/x/My Wallet.dat"}, false)
+	err := runDebugEvents(context.Background(), &syncWriter{}, &syncWriter{}, f.deps(501), debugOptions{paths: []string{"/x/My Wallet.dat"}})
 	if err == nil || !strings.Contains(err.Error(), "sudo trapline debug events --path '/x/My Wallet.dat'") {
 		t.Fatalf("err = %v", err)
 	}
@@ -218,7 +218,7 @@ func TestDebugEventsExplainsMissingFDA(t *testing.T) {
 		t.Fatalf("err = %v", err)
 	}
 	msg := r.errOut.String()
-	for _, want := range []string{"ES_NEW_CLIENT_RESULT_ERR_NOT_PERMITTED", "Full Disk Access", `"ghostty"`, "not sudo or root", "quit and reopen"} {
+	for _, want := range []string{"ES_NEW_CLIENT_RESULT_ERR_NOT_PERMITTED", "Full Disk Access", `probably "Ghostty.app"`, "not sudo or root", "quit and reopen"} {
 		if !strings.Contains(msg, want) {
 			t.Errorf("message missing %q:\n%s", want, msg)
 		}
@@ -234,7 +234,7 @@ func TestDebugEventsOtherFailures(t *testing.T) {
 		t.Run(string(reason), func(t *testing.T) {
 			f := newFakeDeps()
 			d := f.deps(0)
-			d.termProgram = ""
+			d.terminalApp = func() string { return "" }
 			r := startDebug(t, d, []string{"/x/w.dat"}, false)
 			f.source(t).SetHealth(source.StateFailed, reason, "boom")
 			if err := r.wait(t); !errors.Is(err, errWatchFailed) {
@@ -249,8 +249,8 @@ func TestDebugEventsOtherFailures(t *testing.T) {
 
 func TestDebugEventsFDAHintWithoutTermProgram(t *testing.T) {
 	var w syncWriter
-	_ = reportFailure(&w, source.Health{Reason: source.ReasonFDAMissing, Detail: "x"}, "")
-	if !strings.Contains(w.String(), "Access to your terminal app:") || strings.Contains(w.String(), "reports itself") {
+	_ = reportFailure(&w, source.Health{Reason: source.ReasonFDAMissing, Detail: "x"}, func() string { return "" })
+	if !strings.Contains(w.String(), "Access to your terminal app:") || strings.Contains(w.String(), "probably") {
 		t.Errorf("hint without TERM_PROGRAM:\n%s", w.String())
 	}
 }
@@ -265,7 +265,7 @@ func TestDebugEventsSourceEndsCleanlyOrWithFailure(t *testing.T) {
 	}
 
 	var w syncWriter
-	if err := reportStopped(&w, source.Health{State: source.StateFailed, Reason: source.ReasonNotRoot, Detail: "d"}, ""); !errors.Is(err, errWatchFailed) {
+	if err := reportStopped(&w, source.Health{State: source.StateFailed, Reason: source.ReasonNotRoot, Detail: "d"}, func() string { return "" }); !errors.Is(err, errWatchFailed) {
 		t.Errorf("stop after failure = %v", err)
 	}
 }
@@ -273,7 +273,7 @@ func TestDebugEventsSourceEndsCleanlyOrWithFailure(t *testing.T) {
 func TestDebugEventsStartError(t *testing.T) {
 	d := newFakeDeps().deps(0)
 	d.start = func(context.Context, eslogger.Config) (source.Source, error) { return nil, os.ErrPermission }
-	if err := runDebugEvents(context.Background(), &syncWriter{}, &syncWriter{}, d, []string{"/x/w"}, false); !errors.Is(err, os.ErrPermission) {
+	if err := runDebugEvents(context.Background(), &syncWriter{}, &syncWriter{}, d, debugOptions{paths: []string{"/x/w"}}); !errors.Is(err, os.ErrPermission) {
 		t.Fatalf("err = %v", err)
 	}
 }
@@ -358,7 +358,7 @@ func TestFormatEventVariants(t *testing.T) {
 
 func TestLiveDebugDepsAreWired(t *testing.T) {
 	d := liveDebugDeps()
-	if d.euid == nil || d.start == nil || d.healthEvery <= 0 {
+	if d.euid == nil || d.start == nil || d.healthEvery <= 0 || d.terminalApp == nil {
 		t.Fatalf("live deps = %+v", d)
 	}
 	if d.euid() != os.Geteuid() {
@@ -367,5 +367,85 @@ func TestLiveDebugDepsAreWired(t *testing.T) {
 	// A relative path makes eslogger.Start fail before running anything.
 	if _, err := d.start(context.Background(), eslogger.Config{Path: "relative"}); !errors.Is(err, eslogger.ErrRelativePath) {
 		t.Errorf("start(relative) = %v", err)
+	}
+}
+
+func TestAppAncestor(t *testing.T) {
+	chain := map[int]struct {
+		ppid int
+		exe  string
+	}{
+		500: {400, "/bin/zsh"},
+		400: {300, "/usr/bin/login"},
+		300: {1, "/System/Applications/Utilities/Terminal.app/Contents/MacOS/Terminal"},
+		// VS Code's terminal runs inside a nested helper app.
+		600: {610, "/bin/zsh"},
+		610: {1, "/Applications/Visual Studio Code.app/Contents/Frameworks/Code Helper (Plugin).app/Contents/MacOS/Code Helper (Plugin)"},
+		// An app that runs its shell from a separately bundled helper app (the
+		// Claude desktop app's terminal panel); the helper is what Full Disk
+		// Access lists, so it's the right answer.
+		700: {710, "/bin/zsh"},
+		710: {720, "/Users/user/Library/Application Support/Claude/claude-code/x/claude.app/Contents/MacOS/claude"},
+		720: {1, "/Applications/Claude.app/Contents/MacOS/Claude"},
+		800: {810, "/bin/zsh"},
+		810: {1, "/usr/sbin/sshd"},
+	}
+	parent := func(pid int) (int, string, error) {
+		p, ok := chain[pid]
+		if !ok {
+			return 0, "", os.ErrNotExist
+		}
+		return p.ppid, p.exe, nil
+	}
+	for pid, want := range map[int]string{
+		500: "Terminal.app",
+		600: "Visual Studio Code.app",
+		700: "claude.app",
+		800: "", // ssh: no app
+		999: "", // unknown pid
+		1:   "",
+	} {
+		if got := appAncestor(pid, parent); got != want {
+			t.Errorf("appAncestor(%d) = %q, want %q", pid, got, want)
+		}
+	}
+}
+
+func TestPsParentOnThisProcess(t *testing.T) {
+	ppid, exe, err := psParent(os.Getpid())
+	if err != nil {
+		t.Fatal(err)
+	}
+	if ppid != os.Getppid() || exe == "" {
+		t.Errorf("psParent(self) = %d, %q; want ppid %d", ppid, exe, os.Getppid())
+	}
+	if _, _, err := psParent(-5); err == nil {
+		t.Error("psParent(-5): want error")
+	}
+}
+
+func TestVerboseShowsSourceLogs(t *testing.T) {
+	for _, verbose := range []bool{false, true} {
+		f := newFakeDeps()
+		var logged bool
+		d := f.deps(0)
+		start := d.start
+		d.start = func(ctx context.Context, cfg eslogger.Config) (source.Source, error) {
+			cfg.Logger.Info("eslogger started", "pid", 1)
+			return start(ctx, cfg)
+		}
+		errOut := &syncWriter{}
+		ctx, cancel := context.WithCancel(context.Background())
+		done := make(chan error, 1)
+		go func() {
+			done <- runDebugEvents(ctx, &syncWriter{}, errOut, d, debugOptions{paths: []string{"/x/w"}, verbose: verbose})
+		}()
+		f.source(t)
+		cancel()
+		<-done
+		logged = strings.Contains(errOut.String(), "eslogger started")
+		if logged != verbose {
+			t.Errorf("verbose=%v: source logs shown = %v\n%s", verbose, logged, errOut.String())
+		}
 	}
 }

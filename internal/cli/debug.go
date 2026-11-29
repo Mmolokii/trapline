@@ -6,9 +6,12 @@ import (
 	"errors"
 	"fmt"
 	"io"
+	"log/slog"
 	"os"
+	"os/exec"
 	"path"
 	"path/filepath"
+	"strconv"
 	"strings"
 	"time"
 
@@ -26,8 +29,9 @@ type debugDeps struct {
 	start func(ctx context.Context, cfg eslogger.Config) (source.Source, error)
 	// healthEvery is how often the command checks the source's health.
 	healthEvery time.Duration
-	// termProgram names the terminal app, for the Full Disk Access hint.
-	termProgram string
+	// terminalApp names the app the command was probably run from, for the
+	// Full Disk Access hint ("" if unknown). Called only on that failure.
+	terminalApp func() string
 }
 
 func liveDebugDeps() debugDeps {
@@ -37,8 +41,51 @@ func liveDebugDeps() debugDeps {
 			return eslogger.Start(ctx, cfg)
 		},
 		healthEvery: 250 * time.Millisecond,
-		termProgram: os.Getenv("TERM_PROGRAM"),
+		terminalApp: func() string {
+			if app := appAncestor(os.Getppid(), psParent); app != "" {
+				return app
+			}
+			// sudo usually clears TERM_PROGRAM, so this is only a fallback.
+			return os.Getenv("TERM_PROGRAM")
+		},
 	}
+}
+
+// appAncestor walks up from pid to the first process whose executable lives
+// in an app bundle and returns that bundle's outermost .app name: the app
+// macOS most likely holds responsible for TCC (Full Disk Access) checks.
+// Terminal.app runs login and the shell directly; apps such as VS Code run
+// their terminal inside a nested helper app, hence "outermost".
+func appAncestor(pid int, parent func(pid int) (ppid int, exe string, err error)) string {
+	for i := 0; i < 32 && pid > 1; i++ {
+		ppid, exe, err := parent(pid)
+		if err != nil {
+			return ""
+		}
+		if i := strings.Index(exe, ".app/"); i >= 0 {
+			return path.Base(exe[:i+len(".app")])
+		}
+		pid = ppid
+	}
+	return ""
+}
+
+// psParent returns a process's parent PID and executable path using ps(1).
+func psParent(pid int) (int, string, error) {
+	out, err := exec.Command("/bin/ps", "-o", "ppid=,comm=", "-p", strconv.Itoa(pid)).Output() //nolint:gosec,noctx // fixed binary, numeric argument
+	if err != nil {
+		return 0, "", err
+	}
+	fields := strings.Fields(string(out))
+	if len(fields) < 2 {
+		return 0, "", fmt.Errorf("unexpected ps output %q", out)
+	}
+	ppid, err := strconv.Atoi(fields[0])
+	if err != nil {
+		return 0, "", err
+	}
+	exe := strings.TrimSpace(strings.TrimPrefix(strings.TrimSpace(string(out)), fields[0]))
+	return ppid, exe, nil
 }
 
 func newDebugCommand(deps debugDeps) *cobra.Command {
@@ -52,8 +99,9 @@ func newDebugCommand(deps debugDeps) *cobra.Command {
 
 func newDebugEventsCommand(deps debugDeps) *cobra.Command {
 	var (
-		paths  []string
-		asJSON bool
+		paths   []string
+		asJSON  bool
+		verbose bool
 	)
 	cmd := &cobra.Command{
 		Use:   "events --path <file> [--path <file>...]",
@@ -70,26 +118,33 @@ terminal, not sudo). Example:
 			if len(paths) == 0 {
 				return errors.New("give at least one --path")
 			}
-			return runDebugEvents(cmd.Context(), cmd.OutOrStdout(), cmd.ErrOrStderr(), deps, paths, asJSON)
+			return runDebugEvents(cmd.Context(), cmd.OutOrStdout(), cmd.ErrOrStderr(), deps, debugOptions{paths: paths, json: asJSON, verbose: verbose})
 		},
 	}
 	cmd.Flags().StringArrayVar(&paths, "path", nil, "file to watch (repeatable)")
 	cmd.Flags().BoolVar(&asJSON, "json", false, "print each decoded event as JSON")
+	cmd.Flags().BoolVarP(&verbose, "verbose", "v", false, "also show the event source's own logs (eslogger starts, exits, restarts)")
 	return cmd
+}
+
+type debugOptions struct {
+	paths   []string
+	json    bool
+	verbose bool
 }
 
 // errWatchFailed is returned when the event source can't run; the details
 // have already been printed.
 var errWatchFailed = errors.New("watching failed")
 
-func runDebugEvents(ctx context.Context, out, errOut io.Writer, deps debugDeps, rawPaths []string, asJSON bool) error {
+func runDebugEvents(ctx context.Context, out, errOut io.Writer, deps debugDeps, opts debugOptions) error {
 	if ctx == nil {
 		ctx = context.Background()
 	}
 	if deps.euid() != 0 {
-		return fmt.Errorf("eslogger needs root; run: sudo trapline debug events %s", quotePaths(rawPaths))
+		return fmt.Errorf("eslogger needs root; run: sudo trapline debug events %s", quotePaths(opts.paths))
 	}
-	watched, err := canonicalPaths(rawPaths)
+	watched, err := canonicalPaths(opts.paths)
 	if err != nil {
 		return err
 	}
@@ -100,7 +155,13 @@ func runDebugEvents(ctx context.Context, out, errOut io.Writer, deps debugDeps, 
 
 	ctx, cancel := context.WithCancel(ctx)
 	defer cancel()
-	src, err := deps.start(ctx, eslogger.Config{Keep: eslogger.NewPrefilter(true, watched...).Keep})
+	// The source's lifecycle logs duplicate the explanations printed below,
+	// so they're only shown with --verbose.
+	logger := slog.New(slog.DiscardHandler)
+	if opts.verbose {
+		logger = slog.New(slog.NewTextHandler(errOut, nil))
+	}
+	src, err := deps.start(ctx, eslogger.Config{Keep: eslogger.NewPrefilter(true, watched...).Keep, Logger: logger})
 	if err != nil {
 		return err
 	}
@@ -116,12 +177,12 @@ func runDebugEvents(ctx context.Context, out, errOut io.Writer, deps debugDeps, 
 			return nil
 		case e, ok := <-src.Events():
 			if !ok {
-				return reportStopped(errOut, src.Health(), deps.termProgram)
+				return reportStopped(errOut, src.Health(), deps.terminalApp)
 			}
 			if !concerns(e, names) {
 				continue
 			}
-			if asJSON {
+			if opts.json {
 				if err := enc.Encode(e); err != nil {
 					return err
 				}
@@ -132,7 +193,7 @@ func runDebugEvents(ctx context.Context, out, errOut io.Writer, deps debugDeps, 
 			h := src.Health()
 			switch {
 			case h.State == source.StateFailed:
-				return reportFailure(errOut, h, deps.termProgram)
+				return reportFailure(errOut, h, deps.terminalApp)
 			case h.State.Protecting() && !announced:
 				announced = true
 				fmt.Fprintf(errOut, "Watching %d path(s) (and same-named copies). Press Ctrl-C to stop.\n", len(watched))
@@ -179,13 +240,13 @@ func orDash(s string) string {
 	return s
 }
 
-func reportFailure(w io.Writer, h source.Health, termProgram string) error {
+func reportFailure(w io.Writer, h source.Health, terminalApp func() string) error {
 	fmt.Fprintf(w, "eslogger can't run: %s\n", h.Detail)
 	switch h.Reason {
 	case source.ReasonFDAMissing:
 		app := "your terminal app"
-		if termProgram != "" {
-			app = fmt.Sprintf("your terminal app (it reports itself as %q)", termProgram)
+		if name := terminalApp(); name != "" {
+			app = fmt.Sprintf("the app you ran this from, probably %q", name)
 		}
 		fmt.Fprintf(w, `
 macOS checks the app you ran this from, not sudo or root. Give Full Disk
@@ -201,9 +262,9 @@ Then quit and reopen the terminal app and run this again.
 	return errWatchFailed
 }
 
-func reportStopped(w io.Writer, h source.Health, termProgram string) error {
+func reportStopped(w io.Writer, h source.Health, terminalApp func() string) error {
 	if h.State == source.StateFailed {
-		return reportFailure(w, h, termProgram)
+		return reportFailure(w, h, terminalApp)
 	}
 	return nil
 }
