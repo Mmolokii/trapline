@@ -115,10 +115,17 @@ cc -Wno-deprecated-declarations -o "$work/sys_copyfile" "$work/sys_copyfile.c"
 "$work/sys_copyfile" "$dir/wallet.dat" "$dir/wallet-sys-copy.dat" || echo "copyfile(2) step failed: $?" >&2   # copyfile
 rm wallet-renamed.dat                              # unlink
 
-# signal and proc_suspend_resume: target a copy of sleep that lives in the
-# fixture directory, so the target's path identifies these events too.
-cp /bin/sleep "$dir/sleeper"
-"$dir/sleeper" 30 &
+# signal and proc_suspend_resume: target a process whose executable lives in
+# the fixture directory, so the target's path identifies these events too.
+# It's compiled here rather than copied from /bin/sleep: with SIP enabled,
+# launch constraints make macOS kill a copy of an Apple binary run from
+# anywhere but its system location (SIGKILL within milliseconds).
+cat >"$work/sleeper.c" <<'C'
+#include <unistd.h>
+int main(void) { sleep(30); return 0; }
+C
+cc -o "$dir/sleeper" "$work/sleeper.c"
+"$dir/sleeper" &
 sleeper_pid=$!
 sleep 0.5
 kill -STOP "$sleeper_pid"                          # signal
