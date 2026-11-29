@@ -1,0 +1,60 @@
+{
+  "when": "2026-11-29T21:03:53.293274Z",
+  "trapline": "trapline c230c10 (commit c230c10, built 2026-11-29T20:26:34Z, go1.27.4, darwin/arm64)",
+  "go": "go1.27.4",
+  "machine": {
+    "model": "Mac16,12",
+    "cpu": "Apple M4",
+    "cores": "10",
+    "memory_gb": "16",
+    "macos": "27.2.1",
+    "build": "26B131",
+    "sip": "System Integrity Protection status: enabled."
+  },
+  "params": {
+    "duration": "30s",
+    "interval": "20ms",
+    "load_rate": "2000",
+    "opens": "1000"
+  },
+  "rates": [
+    {
+      "mode": "decode-all",
+      "seconds": 30.00040925,
+      "lines": 126092,
+      "decoded": 126092,
+      "events": 126120,
+      "lines_per_sec": 4203.009330614382,
+      "self_cpu_ns": 4456275000,
+      "eslogger_cpu_ns": 12200000000,
+      "self_cpu_pct": 14.85404736603718,
+      "eslogger_cpu_pct": 40.666111913123316,
+      "self_ns_per_line": 35341.45703137392
+    },
+    {
+      "mode": "prefilter",
+      "seconds": 30.000705834,
+      "lines": 125617,
+      "decoded": 107,
+      "events": 107,
+      "lines_per_sec": 4187.134819262733,
+      "self_cpu_ns": 2249965000,
+      "eslogger_cpu_ns": 12110000000,
+      "self_cpu_pct": 7.499706881729761,
+      "eslogger_cpu_pct": 40.3657169501514,
+      "self_ns_per_line": 17911.30977495084
+    }
+  ],
+  "latency": {
+    "opens": 1000,
+    "seen": 1000,
+    "missed": 0,
+    "interval_ns": 20000000,
+    "min_ns": 620981,
+    "p50_ns": 6814916,
+    "p90_ns": 10970498,
+    "p95_ns": 11640398,
+    "p99_ns": 12687327,
+    "max_ns": 25184825
+  }
+}
