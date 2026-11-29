@@ -30,7 +30,7 @@ events=(open close rename unlink link clone copyfile exchangedata truncate signa
 # On exit, stop anything still running. The processes may already have
 # exited, so a failed kill here is expected and not an error.
 cleanup() {
-  if [[ -n "${eslogger_pid:-}" ]] && kill -0 "$eslogger_pid" 2>/dev/null; then sudo kill "$eslogger_pid"; fi
+  if [[ -n "${eslogger_pid:-}" ]] && sudo kill -0 "$eslogger_pid" 2>/dev/null; then sudo kill -KILL "$eslogger_pid"; fi
   if [[ -n "${sleeper_pid:-}" ]] && kill -0 "$sleeper_pid" 2>/dev/null; then kill -9 "$sleeper_pid"; fi
   rm -rf "$work"
 }
@@ -43,11 +43,16 @@ sudo -v
 #    operations stay visible. perl's setpgrp is the portable way on macOS.
 # The redirect runs as you, not root, on purpose: the recording stays
 # readable without sudo.
+# perl records its PID before exec, which becomes eslogger's PID. Signals go
+# to that PID directly: sudo doesn't relay signals sent from its own process
+# group, so signalling sudo would never reach eslogger.
+pidfile="$work/eslogger.pid"
 # shellcheck disable=SC2024
-sudo perl -e 'setpgrp(0, 0); exec @ARGV or die "exec: $!"' /usr/bin/eslogger "${events[@]}" >"$raw" 2>"$work/eslogger.stderr" &
-eslogger_pid=$!
+sudo PIDFILE="$pidfile" perl -e 'setpgrp(0, 0); open(my $f, ">", $ENV{PIDFILE}) or die; print $f $$; close $f; exec @ARGV or die "exec: $!"' /usr/bin/eslogger "${events[@]}" >"$raw" 2>"$work/eslogger.stderr" &
+sudo_pid=$!
 sleep 3
-if ! kill -0 "$eslogger_pid" 2>/dev/null; then
+eslogger_pid=$(cat "$pidfile" 2>/dev/null)
+if [[ -z "$eslogger_pid" ]] || ! sudo kill -0 "$eslogger_pid" 2>/dev/null; then
   echo "eslogger exited early:" >&2
   cat "$work/eslogger.stderr" >&2
   exit 1
@@ -114,7 +119,15 @@ cd "$repo"
 # unwritten tail, which is where our events are.
 sleep 2
 sudo kill -INT "$eslogger_pid"
-wait "$eslogger_pid" 2>/dev/null || [[ $? -ge 128 ]]  # stopped by signal: expected
+for _ in $(seq 1 20); do
+  sudo kill -0 "$eslogger_pid" 2>/dev/null || break
+  sleep 0.5
+done
+if sudo kill -0 "$eslogger_pid" 2>/dev/null; then
+  echo "eslogger ignored SIGINT for 10 s; killing it (its unflushed output is lost)" >&2
+  sudo kill -KILL "$eslogger_pid"
+fi
+wait "$sudo_pid" 2>/dev/null || [[ $? -ge 128 ]]  # stopped by signal: expected
 eslogger_pid=
 
 # 3. Only lines about the fixture directory.
