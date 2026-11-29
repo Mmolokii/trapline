@@ -61,7 +61,7 @@ jobs:
       - name: Lint and format (golangci-lint)
         run: make lint
 
-      - name: Tests (race detector, coverage gate)
+      - name: Tests (race detector, per-package coverage tiers)
         run: make test
 
       - name: Platform-neutral packages build on Linux and Windows

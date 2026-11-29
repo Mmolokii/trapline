@@ -10,7 +10,6 @@ SHELL       := bash
 
 BIN          := bin/trapline
 PKG          := github.com/Mmolokii/trapline
-COVER_MIN    := 80
 GOLANGCI_LINT_VERSION := 2.15.0
 
 # Packages that must build on any OS: everything downstream of the event
@@ -35,14 +34,9 @@ build: ## Build bin/trapline for this machine
 	go build -trimpath -ldflags '$(LDFLAGS)' -o $(BIN) ./cmd/trapline
 
 .PHONY: test
-test: ## Unit tests with the race detector and the coverage gate
+test: ## Unit tests with the race detector and per-package coverage tiers (coverage-tiers.json)
 	go test -race -covermode=atomic -coverprofile=coverage.out ./...
-	@total=$$(go tool cover -func=coverage.out | awk '/^total:/ {sub("%","",$$3); print $$3}'); \
-	if awk -v t="$$total" -v m="$(COVER_MIN)" 'BEGIN {exit !(t+0 >= m+0)}'; then \
-		echo "✓ coverage $$total% (minimum $(COVER_MIN)%)"; \
-	else \
-		echo "✗ coverage $$total% is below the $(COVER_MIN)% minimum"; exit 1; \
-	fi
+	go run ./tools/covercheck -profile coverage.out -config coverage-tiers.json
 
 .PHONY: lint
 lint: ## golangci-lint (formatting, vet, staticcheck, gosec, ...)
