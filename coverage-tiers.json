@@ -1,0 +1,28 @@
+{
+  "default": 80,
+  "tiers": [
+    {
+      "pattern": "internal/detect/...",
+      "min": 90,
+      "why": "decides what counts as touching a bait (BUILD_PROMPT §0.11)"
+    },
+    {
+      "pattern": "internal/policy/...",
+      "min": 90,
+      "why": "decides whether a process is frozen or killed"
+    },
+    {
+      "pattern": "internal/respond/...",
+      "min": 90,
+      "why": "freezes and kills processes as root"
+    },
+    {
+      "pattern": "internal/bait/...",
+      "min": 90,
+      "why": "writes into the user's home directory as root; the safety rules live here (ADR 0007)"
+    }
+  ],
+  "exempt": {
+    "cmd/trapline": "main only wires the CLI to os.Stdout and signals; CI runs the built binary (Smoke test the binary step)"
+  }
+}
