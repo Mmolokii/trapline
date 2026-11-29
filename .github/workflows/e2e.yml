@@ -1,0 +1,50 @@
+name: E2E
+
+# Live tests against the real /usr/bin/eslogger (#54): the daemon's own
+# opens and its children's opens are seen (eslogger runs in its own process
+# group, ADR 0010), and the source recovers after eslogger is killed.
+#
+# GitHub's macOS runners have SIP disabled, so TCC (Full Disk Access) isn't
+# enforced: this job proves eslogger integration, not Full Disk Access
+# behaviour, which is only tested on real Macs (docs/performance.md, ADR
+# 0010). Kept out of ci.yml so `make ci` never asks for a password; run it
+# locally with `make e2e`.
+#
+# Job names are referenced by branch protection (docs/branch-protection.md).
+
+on:
+  pull_request:
+  push:
+    branches: [main]
+
+permissions:
+  contents: read
+
+concurrency:
+  group: e2e-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  live:
+    name: Live eslogger (${{ matrix.os }})
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 10
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [macos-15, macos-26]
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+
+      - uses: actions/setup-go@d8cbb8045d7f43706b9177cceb36c1f91a6644d5 # v7.1.0
+        with:
+          go-version-file: go.mod
+          cache: false
+
+      - name: Runner security posture (SIP state is part of what this job proves)
+        run: csrutil status && sw_vers
+
+      - name: Live eslogger tests (as root)
+        run: make e2e

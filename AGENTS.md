@@ -31,12 +31,13 @@ make ci
 | Lint workflows (actionlint, pinned as a Go tool) | `make workflows` |
 | Workflow security audit | `make zizmor` |
 | Platform-neutral packages type-check on Linux and Windows | `make portable` |
+| Live tests against the real eslogger (asks for sudo) | `make e2e` |
 | Validate GoReleaser config and build a snapshot | `make release-check` |
 | **The whole CI gate, locally** | `make ci` |
 
 `make ci` runs the exact `run:` lines of `.github/workflows/ci.yml`, in order (`scripts/ci-local.sh`). The only CI checks that can't run locally are CodeQL and dependency review, which need GitHub.
 
-Test files: `*_test.go` (unit, no OS side effects, run everywhere), `*_darwin_test.go` (needs macOS), and from M1 on, live tests behind the `e2e` build tag that need `sudo` and Full Disk Access (`make e2e`, never in CI).
+Test files: `*_test.go` (unit, no OS side effects, run everywhere), `*_darwin_test.go` / `*_unix_test.go` (need macOS or another Unix), and live tests behind the `e2e` build tag that run the real eslogger as root (`make e2e`: asks for `sudo`, and on a real Mac needs Full Disk Access for your terminal app). CI runs the e2e tests on GitHub's macOS runners in `e2e.yml`, not `ci.yml`, so `make ci` never asks for a password. Those runners have SIP disabled, so Full Disk Access behaviour is only ever tested on a real Mac.
 
 ## Where things live
 

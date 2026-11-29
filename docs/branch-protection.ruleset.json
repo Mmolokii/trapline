@@ -31,7 +31,9 @@
           { "context": "Analyze (go)", "integration_id": 15368 },
           { "context": "Analyze (actions)", "integration_id": 15368 },
           { "context": "Dependency review", "integration_id": 15368 },
-          { "context": "Workflow security (zizmor)", "integration_id": 15368 }
+          { "context": "Workflow security (zizmor)", "integration_id": 15368 },
+          { "context": "Live eslogger (macos-15)", "integration_id": 15368 },
+          { "context": "Live eslogger (macos-26)", "integration_id": 15368 }
         ]
       }
     }

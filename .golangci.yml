@@ -2,6 +2,8 @@ version: "2"
 
 run:
   timeout: 5m
+  # Lint the live eslogger tests too (make e2e, .github/workflows/e2e.yml).
+  build-tags: [e2e]
 
 linters:
   default: standard # errcheck, govet, ineffassign, staticcheck, unused
