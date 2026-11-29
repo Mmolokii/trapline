@@ -62,6 +62,9 @@ fi
 cd "$dir"
 echo "seed phrase decoy" >wallet.dat              # open (write), close (modified)
 cat wallet.dat >/dev/null                          # open (read), close
+echo "more" >>wallet.dat                           # open (write) of an existing file, close (modified)
+# (creating a file emits ES "create", not "open"; Trapline doesn't subscribe
+# to create because baits exist before anything touches them)
 ln wallet.dat wallet-link.dat                      # link
 mv wallet-link.dat wallet-renamed.dat              # rename
 cp -c wallet.dat wallet-clone.dat                  # clone (APFS clonefile)
@@ -74,7 +77,13 @@ src, dst = os.path.join(d, "wallet.dat"), os.path.join(d, "wallet-copy.dat")
 # copyfile syscall path on APFS for small files.
 COPYFILE_ALL = 0x000F
 if libc.copyfile(src.encode(), dst.encode(), None, COPYFILE_ALL) != 0:
-    print("copyfile failed:", os.strerror(ctypes.get_errno()), file=sys.stderr)
+    print("copyfile(3) failed:", os.strerror(ctypes.get_errno()), file=sys.stderr)
+# The ES copyfile event belongs to the copyfile(2) system call (SYS_copyfile,
+# 227), which copyfile(3) doesn't use. Call it directly; like exchangedata,
+# it may be reported even if the filesystem rejects it.
+SYS_copyfile = 227
+if libc.syscall(SYS_copyfile, src.encode(), os.path.join(d, "wallet-sys-copy.dat").encode(), 0o644, 0) != 0:
+    print("copyfile(2) failed:", os.strerror(ctypes.get_errno()), file=sys.stderr)
 # exchangedata: deprecated, but still reported when called.
 a, b = os.path.join(d, "swap-a.dat"), os.path.join(d, "swap-b.dat")
 for p in (a, b):
