@@ -9,7 +9,7 @@ _Last updated: 2026-11-29_ · **Build mode** (no learner tasks)
 | Milestone | Status |
 |---|---|
 | M0 · Foundations | 🟡 In review |
-| M1 · Event source | ⚪ Not started |
+| M1 · Event source | 🟡 In progress (#3 spike) |
 | M2 · Bait engine | ⚪ Not started |
 | M3 · Detection | ⚪ Not started |
 | M4 · Response | ⚪ Not started |
@@ -45,6 +45,16 @@ _Last updated: 2026-11-29_ · **Build mode** (no learner tasks)
 
 **Next**
 - M1: #3 spike first, then #4 (event types) and #5–#11
+
+## M1 status
+
+**#3 spike** ([ADR 0010](docs/adr/0010-eslogger-process-group-and-ci-runners.md))
+- eslogger's process-group suppression hides the starter *and its children*; the daemon must use a new process group (confirmed on macOS 15 and 26 runners)
+- A LaunchDaemon can spawn eslogger; GitHub's runners can run it as root (SIP is off there), so live tests go into CI (#54)
+- Delivery delay on runners is noisy (p50 11–598 ms across runs); no latency claim until #10 measures real hardware
+- On a real Mac (M4, macOS 27.2.1, SIP on): FDA on the daemon binary alone is enough; eslogger needs no grant of its own
+- eslogger delivers events in batches: on a quiet Mac, delay from kernel timestamp to read was p50 90 ms, max 252 ms over 100 opens. That sets a floor under detection latency while eslogger is the source (ADR 0010, decision 5)
+- The spike code and workflow were removed once the findings were recorded; ADR 0010 describes them
 
 ## Decisions pending (the author's)
 
