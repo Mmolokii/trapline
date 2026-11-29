@@ -25,7 +25,7 @@ When a process does:
 4. **Tell you.** A desktop alert with the full forensic record and three choices: resume, kill, or always allow.
 5. **Log.** Every detection and action goes to an append-only audit log you can query with `jq`.
 
-For the first 7 days Trapline runs in **learning mode**: it observes and reports but freezes nothing, so you can allow the legitimate tools on your machine before it starts enforcing.
+For the first 7 days Trapline runs in **learning mode**: it alerts on every touch so you can allow the legitimate tools on your machine, but only freezes code that is unsigned or not notarized. After that it enforces in full.
 
 ```
   stealer ──open()──▶ decoy wallet
