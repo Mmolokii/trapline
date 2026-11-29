@@ -58,7 +58,8 @@ Every timestamp in the chain is recorded, so step 2 → step 7 latency is measur
 
 ## 4. Data formats (planned)
 
-- **Event** (`internal/event`): `{time, seq, op, file{path, dev, inode, mode, uid}, dest_path?, process{pid, pidversion, ppid, responsible_pid, exe, signing_id, team_id, platform_binary, cdhash, uid, tty}}`.
+- **Event** (`internal/event`, built in #4): `{time, seq, op, access?, modified?, file{path, dev, inode, mode, uid}, dest_path?, process{pid, pidversion, ppid, responsible_pid?, executable, signing_id, team_id?, platform_binary, cdhash?, uid, tty?}, target?, signal?}`. `access` is set for `open`, `modified` for `close`, `dest_path` for operations that create a name or file (rename, link, clone, copyfile, exchangedata), and `target`/`signal` for operations on another process (signal, proc_suspend_resume). Paths are canonical: cleaned, with `/tmp`, `/var` and `/etc` rewritten to `/private/…`. `Event.Validate` rejects an event missing any field the pipeline relies on; a source that produces one reports itself degraded.
+- **Source health** (`internal/source`): `{state: starting|healthy|degraded|failed|stopped, reason, detail, since, delivered, dropped}`. `reason` is a stable code (`fda-missing`, `not-root`, `exited`, `decode-error`, `dropped-events`, …) that `status` and `doctor` turn into a fix.
 - **Incident / audit record**: `{v: 1, id, time, kind: detection|action, category, bait_id, op, process{…}, ancestry[…], decision{mode, severity, reason}, action{type, method, ok, error?, latency_ms}}`.
 - **Manifest**: `{v: 1, created, baits: [{id, category, path, dev, inode, sha256, created_dirs[], planted_at, mtime}]}`.
 - **IPC**: request `{v: 1, id, method, params}`, response `{v: 1, id, result | error{code, message}}`, newline-delimited, 64 KiB maximum.
