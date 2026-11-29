@@ -1,0 +1,81 @@
+# Trapline
+
+**Decoy credentials that catch infostealers in the act, on macOS.**
+
+[![CI](https://github.com/Mmolokii/trapline/actions/workflows/ci.yml/badge.svg)](https://github.com/Mmolokii/trapline/actions/workflows/ci.yml)
+[![Security](https://github.com/Mmolokii/trapline/actions/workflows/security.yml/badge.svg)](https://github.com/Mmolokii/trapline/actions/workflows/security.yml)
+
+> **Status: pre-alpha.** The foundations are in place; detection and response are being built milestone by milestone. Nothing here protects your Mac yet. See [PROGRESS.md](PROGRESS.md).
+
+## The problem
+
+macOS infostealers (Atomic/AMOS, Poseidon, Banshee, Cuckoo and their many forks) are sold as a service and spread through cracked apps, fake installers and malicious ads. Once running, they spend a few seconds sweeping the places valuable data lives: crypto wallet folders, browser profiles (saved passwords, cookies, session tokens), Telegram and Discord sessions, SSH and cloud keys, `.env` files. Then they zip it all up and send it away. By the time anyone notices, the sessions have been hijacked and the wallets emptied.
+
+Signature-based antivirus is always a step behind because the builders re-pack their binaries constantly. But every one of them has to *read the files it's after*. That's the one behaviour they can't change.
+
+## How Trapline works
+
+Trapline plants realistic decoy files exactly where stealers look: a wallet for an app you don't use, a browser profile for a browser you don't have, a backup SSH key, an old `credentials.bak`. Nothing legitimate on your Mac has any reason to open them.
+
+When a process does:
+
+1. **Detect.** Apple's Endpoint Security subsystem reports the file operation, with the process's identity.
+2. **Identify.** Trapline records the PID, executable, code signature, team ID, parent and process ancestry, and exactly what was done to which decoy.
+3. **Freeze.** The process is suspended within milliseconds (measured numbers will be published in `docs/performance.md` once M1 and M4 land; none are claimed until then). It's alive, so you can inspect it, but it can't read anything else or send anything.
+4. **Tell you.** A desktop alert with the full forensic record and three choices: resume, kill, or always allow.
+5. **Log.** Every detection and action goes to an append-only audit log you can query with `jq`.
+
+For the first 7 days Trapline runs in **learning mode**: it observes and reports but freezes nothing, so you can allow the legitimate tools on your machine before it starts enforcing.
+
+```
+  stealer ──open()──▶ decoy wallet
+                         │  Endpoint Security (eslogger)
+                         ▼
+  trapline daemon (root): match → identify → policy → freeze → audit log
+                         │
+                         ▼
+  alert: "osascript (child of 'Free VPN.app') opened your Exodus wallet. Frozen."  [Kill] [Resume] [Allow]
+```
+
+## What Trapline is not
+
+Honesty matters more in a security tool than anywhere else:
+
+- **It reacts; it doesn't block.** Trapline sees the open after it happens. A stealer may already have read real files before it reached a decoy. Trapline limits the damage and gives you evidence; it doesn't prevent the first read. Blocking needs a native Endpoint Security client with an Apple-granted entitlement (see the [roadmap](docs/BUILD_PROMPT.md#3-feature-breakdown)).
+- **It can't protect an app's real data with a decoy of that app.** If you use Exodus, your real wallet is the target. Trapline never plants decoys inside installed apps' folders ([ADR 0007](docs/adr/0007-bait-safety-rules.md)).
+- **It doesn't cut network access per process.** macOS needs a Network Extension for that. A frozen process sends nothing, which covers the common case.
+- **It doesn't stop an attacker who already has root.** See the [threat model](docs/threat-model.md).
+
+## Install
+
+Not yet. Planned: a signed and notarized `.pkg` and a Homebrew tap (M7). To build from source today:
+
+```bash
+git clone https://github.com/Mmolokii/trapline.git
+```
+
+```bash
+cd trapline && make build && ./bin/trapline version
+```
+
+Requires Go 1.27 and macOS 15 or later.
+
+## Architecture
+
+A root LaunchDaemon runs the pipeline (event source → matcher → enricher → policy → responder → audit log). A per-user LaunchAgent shows alerts. The CLI is unprivileged. They talk over one authenticated Unix socket. Details in [DESIGN.md](DESIGN.md); decisions in [docs/adr/](docs/adr/).
+
+## Documentation
+
+| Document | What's in it |
+|---|---|
+| [DESIGN.md](DESIGN.md) | Components, the life of a detection, data formats, failure modes |
+| [docs/threat-model.md](docs/threat-model.md) | What Trapline defends against, and what it doesn't |
+| [docs/adr/](docs/adr/) | Architecture decision records |
+| [docs/BUILD_PROMPT.md](docs/BUILD_PROMPT.md) | The full plan: features, milestones, challenges |
+| [PROGRESS.md](PROGRESS.md) | Where the build is |
+| [CONTRIBUTING.md](CONTRIBUTING.md) | Setup, checks, how changes are made |
+| [SECURITY.md](SECURITY.md) | How to report a vulnerability |
+
+## License
+
+[MIT](LICENSE)

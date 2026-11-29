@@ -1,0 +1,45 @@
+# Branch protection for `main`
+
+Repository settings can't be committed, so this file and [`branch-protection.ruleset.json`](branch-protection.ruleset.json) are their source of truth. Any change to the settings updates both files in the same PR, with the API output showing it.
+
+`main` is protected by one repository ruleset named `main`. Classic branch protection stays off, so there's a single source of truth.
+
+## Rules and why
+
+| Rule | Setting | Why |
+|---|---|---|
+| Require a pull request | On, **0 approvals** | No direct pushes. Zero approvals because GitHub never lets authors approve their own PR, so for a solo maintainer any non-zero count blocks every merge. Raise to 1 when a second maintainer joins |
+| Resolve review threads | On | CodeQL alerts and review comments must be dealt with before merge |
+| Merge methods | Squash only | One conventional commit per PR on `main` |
+| Required status checks | The 7 below, branch up to date | A check that isn't required is decoration |
+| Linear history, no force push, no deletion | On | `main` is append-only; reverts are clean |
+| Bypass list | Empty | Applies to admins and the owner too |
+| Delete head branch on merge | On (repo setting) | Tidy branches; GitHub retargets stacked PRs |
+
+### Required checks
+
+| Check | Workflow |
+|---|---|
+| `Lint, test, build (macos-15)`, `Lint, test, build (macos-26)` | ci.yml |
+| `Conventional title and linked issue` | pr-hygiene.yml |
+| `Analyze (go)`, `Analyze (actions)` | security.yml (CodeQL) |
+| `Dependency review` | security.yml |
+| `Workflow security (zizmor)` | security.yml |
+
+Before adding a check here, confirm it has reported at least once. Requiring a check that never reports blocks every PR.
+
+## Emergency procedure (no bypass)
+
+There's no admin bypass. The emergency path is a revert through a normal PR: open the merged PR on GitHub → **Revert**, let checks run, merge, then fix forward. Note the incident in `PROGRESS.md`.
+
+## Apply (fresh repo or fork)
+
+```bash
+gh api -X POST repos/Mmolokii/trapline/rulesets --input docs/branch-protection.ruleset.json
+```
+
+```bash
+gh api -X PATCH repos/Mmolokii/trapline -f allow_squash_merge=true -f allow_merge_commit=false -f allow_rebase_merge=false -f delete_branch_on_merge=true
+```
+
+Also enable, under Settings → Code security: private vulnerability reporting, secret scanning and push protection, Dependabot alerts.

@@ -1,0 +1,51 @@
+# Progress
+
+_Last updated: 2026-11-29_ · **Build mode** (no learner tasks)
+
+> Narrative status. GitHub issues are the system of record for individual pieces of work. The plan is [docs/BUILD_PROMPT.md](docs/BUILD_PROMPT.md).
+
+## Milestones
+
+| Milestone | Status |
+|---|---|
+| M0 · Foundations | 🟡 In review |
+| M1 · Event source | ⚪ Not started |
+| M2 · Bait engine | ⚪ Not started |
+| M3 · Detection | ⚪ Not started |
+| M4 · Response | ⚪ Not started |
+| M5 · Daemon, IPC and CLI | ⚪ Not started |
+| M5.5 · Dogfood week | ⚪ Not started |
+| M6 · Alerts and UX | ⚪ Not started |
+| M7 · Packaging and release | ⚪ Not started |
+| M8 · Hardening and v1.0 | ⚪ Not started |
+
+## M0 status
+
+**Done**
+- Name chosen: **Trapline** (BUILD_PROMPT §0.1 explains why not Tripwire or Snare)
+- Plan written: `docs/BUILD_PROMPT.md` (architecture, features by version, structure, stack, milestones, challenges, docs plan, positioning)
+- Go 1.27.4 module `github.com/Mmolokii/trapline`, Cobra CLI with `trapline version` (100% covered)
+- Makefile with `build`, `test` (race + 80% coverage gate), `lint` (golangci-lint 2.15.0, pinned), `mod-check`, `vuln`, `workflows`, `zizmor`, `release-check`, `ci`
+- `scripts/ci-local.sh` runs the `run:` lines of `ci.yml` in order, so CI and local can't drift
+- govulncheck and actionlint pinned as Go tools in `go.mod`
+- GoReleaser: universal darwin binary, checksums, draft releases (unsigned until M7)
+- Workflows: CI (macOS runner), Security (CodeQL for Go and Actions, govulncheck, dependency review, zizmor), PR hygiene, labels, release
+- Dependabot (Go modules, Actions), CODEOWNERS, PR and issue templates, labels
+- `AGENTS.md`, `README.md`, `DESIGN.md` v1, threat model v1, `SECURITY.md`, `CONTRIBUTING.md`, code of conduct, MIT license
+- ADRs 0001–0007; 0008 and 0009 reserved
+
+**Verified in M0**
+- `pid_suspend` and `pid_resume` link from Go via cgo; both return -1 when unprivileged, as expected. Behaviour as root is verified in M4.
+- `eslogger` is present on the author's machine (macOS 27.2.1, Apple silicon) and its man page confirms the constraints in ADR 0002 (not an API; Full Disk Access for the responsible process; suppresses its own process group).
+
+**Next**
+- Apply branch protection once CI has run (required check names exist)
+- M1: event types and the eslogger source, with recorded fixtures
+
+## Decisions pending (the author's)
+
+- Apple Developer Program membership (USD 99/yr): needed for a signed, notarized `.pkg` in M7, and for an Endpoint Security entitlement request later.
+
+## Known issues
+
+- None yet.
