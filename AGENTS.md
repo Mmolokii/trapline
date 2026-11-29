@@ -30,6 +30,7 @@ make ci
 | Known vulnerabilities (govulncheck, pinned as a Go tool) | `make vuln` |
 | Lint workflows (actionlint, pinned as a Go tool) | `make workflows` |
 | Workflow security audit | `make zizmor` |
+| Platform-neutral packages type-check on Linux and Windows | `make portable` |
 | Validate GoReleaser config and build a snapshot | `make release-check` |
 | **The whole CI gate, locally** | `make ci` |
 
@@ -55,6 +56,7 @@ Test files: `*_test.go` (unit, no OS side effects, run everywhere), `*_darwin_te
 |---|---|
 | gofumpt + goimports formatting; vet, staticcheck, gosec, revive, errorlint and more | `make lint` (`.golangci.yml`) |
 | 80% total coverage; race detector on | `make test` |
+| `event`, `source` (and future detection and policy packages) have no OS-specific code | `make portable` (`PORTABLE_PKGS` in the Makefile) |
 | `go.mod`/`go.sum` tidy and verified | `make mod-check` |
 | No known vulnerable code paths | `make vuln`, `security.yml` |
 | Actions pinned to SHAs; no template injection; least-privilege tokens | `zizmor` (`security.yml`), `actionlint` |

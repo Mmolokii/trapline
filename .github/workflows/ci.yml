@@ -64,6 +64,9 @@ jobs:
       - name: Tests (race detector, coverage gate)
         run: make test
 
+      - name: Platform-neutral packages build on Linux and Windows
+        run: make portable
+
       - name: Known vulnerabilities (govulncheck)
         run: make vuln
 
