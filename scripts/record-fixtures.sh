@@ -1,0 +1,141 @@
+#!/usr/bin/env bash
+# Records eslogger fixtures for the decoder tests (issue #6).
+#
+#   scripts/record-fixtures.sh            # writes testdata/eslogger/<macOS version>/
+#
+# Run as your normal user on a Mac whose terminal app has Full Disk Access;
+# it asks for your password through sudo (eslogger needs root). On GitHub's
+# macOS runners it runs unattended (passwordless sudo, ADR 0010).
+#
+# What it does:
+#   1. starts `eslogger` for every event Trapline subscribes to, as root, in its
+#      own process group (eslogger hides its own group's events, ADR 0010)
+#   2. performs each operation on files in a throwaway directory, as you
+#   3. keeps only lines that mention that directory
+#   4. scrubs user name, home directory and host name (scripts/scrub-fixtures)
+#   5. refuses to write the fixture if the user or host name survives
+#
+# The raw recording never enters the repository; it's deleted on exit.
+set -euo pipefail
+
+repo=$(cd "$(dirname "$0")/.." && pwd)
+work=$(mktemp -d /private/tmp/trapline-fixture.XXXXXX)
+raw="$work/raw.jsonl"
+dir="$work/files"
+version=$(sw_vers -productVersion)
+build=$(sw_vers -buildVersion)
+out="$repo/testdata/eslogger/$version"
+events=(open close rename unlink link clone copyfile exchangedata truncate signal proc_suspend_resume)
+
+# On exit, stop anything still running. The processes may already have
+# exited, so a failed kill here is expected and not an error.
+cleanup() {
+  if [[ -n "${eslogger_pid:-}" ]] && kill -0 "$eslogger_pid" 2>/dev/null; then sudo kill "$eslogger_pid"; fi
+  if [[ -n "${sleeper_pid:-}" ]] && kill -0 "$sleeper_pid" 2>/dev/null; then kill -9 "$sleeper_pid"; fi
+  rm -rf "$work"
+}
+trap cleanup EXIT
+
+mkdir -p "$dir"
+sudo -v
+
+# 1. eslogger as root in a new process group, so this script's own
+#    operations stay visible. perl's setpgrp is the portable way on macOS.
+# The redirect runs as you, not root, on purpose: the recording stays
+# readable without sudo.
+# shellcheck disable=SC2024
+sudo perl -e 'setpgrp(0, 0); exec @ARGV or die "exec: $!"' /usr/bin/eslogger "${events[@]}" >"$raw" 2>"$work/eslogger.stderr" &
+eslogger_pid=$!
+sleep 3
+if ! kill -0 "$eslogger_pid" 2>/dev/null; then
+  echo "eslogger exited early:" >&2
+  cat "$work/eslogger.stderr" >&2
+  exit 1
+fi
+
+# 2. One of each operation. Comments name the event each step produces.
+cd "$dir"
+echo "seed phrase decoy" >wallet.dat              # open (write), close (modified)
+cat wallet.dat >/dev/null                          # open (read), close
+ln wallet.dat wallet-link.dat                      # link
+mv wallet-link.dat wallet-renamed.dat              # rename
+cp -c wallet.dat wallet-clone.dat                  # clone (APFS clonefile)
+/usr/bin/python3 - "$dir" <<'PY' || echo "python step failed: $?" >&2
+import ctypes, os, sys
+d = sys.argv[1]
+libc = ctypes.CDLL("libc.dylib", use_errno=True)
+src, dst = os.path.join(d, "wallet.dat"), os.path.join(d, "wallet-copy.dat")
+# copyfile event: fcopyfile/copyfile(3) with COPYFILE_DATA goes through the
+# copyfile syscall path on APFS for small files.
+COPYFILE_ALL = 0x000F
+if libc.copyfile(src.encode(), dst.encode(), None, COPYFILE_ALL) != 0:
+    print("copyfile failed:", os.strerror(ctypes.get_errno()), file=sys.stderr)
+# exchangedata: deprecated, but still reported when called.
+a, b = os.path.join(d, "swap-a.dat"), os.path.join(d, "swap-b.dat")
+for p in (a, b):
+    with open(p, "w") as f:
+        f.write(p)
+if libc.exchangedata(a.encode(), b.encode(), 0) != 0:
+    print("exchangedata failed:", os.strerror(ctypes.get_errno()), file=sys.stderr)
+# truncate
+os.truncate(os.path.join(d, "wallet-clone.dat"), 0)
+PY
+rm wallet-renamed.dat                              # unlink
+
+# signal and proc_suspend_resume: target a copy of sleep that lives in the
+# fixture directory, so the target's path identifies these events too.
+cp /bin/sleep "$dir/sleeper"
+"$dir/sleeper" 30 &
+sleeper_pid=$!
+sleep 0.5
+kill -STOP "$sleeper_pid"                          # signal
+kill -CONT "$sleeper_pid"                          # signal
+cat >"$work/suspend.c" <<'C'
+#include <stdio.h>
+#include <stdlib.h>
+extern int pid_suspend(int pid);
+extern int pid_resume(int pid);
+int main(int argc, char **argv) {
+  int pid = atoi(argv[1]);
+  if (pid_suspend(pid) != 0) { perror("pid_suspend"); return 1; }
+  if (pid_resume(pid) != 0) { perror("pid_resume"); return 1; }
+  return 0;
+}
+C
+cc -o "$work/suspend" "$work/suspend.c"
+sudo "$work/suspend" "$sleeper_pid" || echo "pid_suspend step failed: $?" >&2   # proc_suspend_resume
+kill -9 "$sleeper_pid"
+wait "$sleeper_pid" 2>/dev/null || [[ $? -ge 128 ]]  # killed by signal: expected
+sleeper_pid=
+cd "$repo"
+
+sleep 2
+sudo kill "$eslogger_pid"
+wait "$eslogger_pid" 2>/dev/null || [[ $? -ge 128 ]]  # killed by signal: expected
+eslogger_pid=
+
+# 3. Only lines about the fixture directory.
+filtered="$work/filtered.jsonl"
+grep -F "$work/" "$raw" >"$filtered" || { echo "no events mention $work" >&2; exit 1; }
+
+# 4 and 5. Scrub, verify, write.
+mkdir -p "$out"
+"$repo/scripts/scrub-fixtures" "$filtered" "$out/events.jsonl" "$work"
+cat >"$out/metadata.json" <<EOF
+{
+  "macos": "$version",
+  "build": "$build",
+  "arch": "$(uname -m)",
+  "events": "$(printf '%s ' "${events[@]}" | sed 's/ $//')",
+  "recorded": "$(date -u +%Y-%m-%d)"
+}
+EOF
+
+echo "Wrote $(wc -l <"$out/events.jsonl" | tr -d ' ') events to $out"
+echo "Per event type:"
+/usr/bin/jq -r '.event | keys[0]' "$out/events.jsonl" | sort | uniq -c
+for e in "${events[@]}"; do
+  if ! /usr/bin/jq -e --arg e "$e" 'select(.event | has($e))' "$out/events.jsonl" >/dev/null; then
+    echo "  missing: $e" >&2
+  fi
+done
