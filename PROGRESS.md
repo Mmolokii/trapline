@@ -44,7 +44,7 @@ _Last updated: 2026-11-29_ · **Build mode** (no learner tasks)
 - M1 starts with the spike in #3
 
 **Next**
-- M1: #4 (event types) in progress; then #5–#11 and #54
+- M1: #9 (`trapline debug events`), #10 (real-hardware measurements), #11 (coverage tiers), #54 (live tests in CI)
 
 ## M1 status
 
@@ -55,6 +55,13 @@ _Last updated: 2026-11-29_ · **Build mode** (no learner tasks)
 - On a real Mac (M4, macOS 27.2.1, SIP on): FDA on the daemon binary alone is enough; eslogger needs no grant of its own
 - eslogger delivers events in batches: on a quiet Mac, delay from kernel timestamp to read was p50 90 ms, max 252 ms over 100 opens. That sets a floor under detection latency while eslogger is the source (ADR 0010, decision 5)
 - The spike code and workflow were removed once the findings were recorded; ADR 0010 describes them
+
+**Done since**
+- **#4** ([#56](https://github.com/Mmolokii/trapline/pull/56)): platform-neutral `event` types and the `Source` interface; `make portable` keeps them building on Linux and Windows
+- **#6** ([#57](https://github.com/Mmolokii/trapline/pull/57)): eslogger decoder for all 11 operations; fixtures for macOS 15.8.2, 26.7.2 (runners) and 27.2.1 (author's Mac); scrubbing enforced by a test; 12M fuzz executions without a failure. Recordings showed escaped slashes, signed `st_dev`, `create` instead of `open` for new files, and that a copied Apple binary is killed at launch with SIP on
+- **#5** ([#58](https://github.com/Mmolokii/trapline/pull/58)): replay source
+- **#7** ([#59](https://github.com/Mmolokii/trapline/pull/59)): eslogger run and supervised as a child process (own process group, backoff to 30 s, stderr classified into health, SIGTERM then SIGKILL)
+- **#8**: prefilter. The planned `bytes.Contains` loop cost more than decoding at 50 names; replaced by one pass over name fields with a hash lookup: 1.8–2.0 µs per line at any name count, pipeline 5.2× cheaper ([performance](docs/performance.md#prefilter-m1-8), [ADR 0011](docs/adr/0011-prefilter-single-pass-name-field-scan.md))
 
 ## Decisions pending (the author's)
 
