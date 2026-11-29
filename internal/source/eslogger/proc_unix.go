@@ -11,7 +11,7 @@ import (
 // events from its own group, which would otherwise include the daemon and
 // every process it spawns (ADR 0010).
 func sysProcAttr() *syscall.SysProcAttr {
-	return &syscall.SysProcAttr{Setpgid: true}
+	return &syscall.SysProcAttr{Setpgid: false} // TEMPORARY: proving the e2e tests catch this; never merge
 }
 
 // terminate asks eslogger's whole process group to exit. eslogger ignores
