@@ -109,14 +109,23 @@ wait "$sleeper_pid" 2>/dev/null || [[ $? -ge 128 ]]  # killed by signal: expecte
 sleeper_pid=
 cd "$repo"
 
+# Stop eslogger with SIGINT (as Ctrl-C would) so it flushes its output.
+# Writing to a file, its stdout is block-buffered, and SIGTERM loses the
+# unwritten tail, which is where our events are.
 sleep 2
-sudo kill "$eslogger_pid"
-wait "$eslogger_pid" 2>/dev/null || [[ $? -ge 128 ]]  # killed by signal: expected
+sudo kill -INT "$eslogger_pid"
+wait "$eslogger_pid" 2>/dev/null || [[ $? -ge 128 ]]  # stopped by signal: expected
 eslogger_pid=
 
 # 3. Only lines about the fixture directory.
 filtered="$work/filtered.jsonl"
-grep -F "$work/" "$raw" >"$filtered" || { echo "no events mention $work" >&2; exit 1; }
+if ! grep -F "$work/" "$raw" >"$filtered"; then
+  echo "no events mention $work" >&2
+  echo "raw recording: $(wc -l <"$raw" | tr -d ' ') lines, $(wc -c <"$raw" | tr -d ' ') bytes" >&2
+  echo "eslogger stderr:" >&2
+  cat "$work/eslogger.stderr" >&2
+  exit 1
+fi
 
 # 4 and 5. Scrub, verify, write.
 mkdir -p "$out"
