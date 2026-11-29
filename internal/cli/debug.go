@@ -94,6 +94,8 @@ func newDebugCommand(deps debugDeps) *cobra.Command {
 		Short: "Developer tools for looking at what Trapline sees",
 	}
 	cmd.AddCommand(newDebugEventsCommand(deps))
+	cmd.AddCommand(newDebugMeasureCommand(liveMeasureDeps()))
+	cmd.AddCommand(newDebugLoadCommand())
 	return cmd
 }
 
