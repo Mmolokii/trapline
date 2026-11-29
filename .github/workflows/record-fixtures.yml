@@ -8,6 +8,10 @@ name: Record eslogger fixtures
 
 on:
   workflow_dispatch:
+    inputs:
+      traffic_seconds:
+        description: Seconds of unfiltered system-wide traffic to record for benchmarks (0 = skip)
+        default: "10"
 
 permissions:
   contents: read
@@ -33,4 +37,20 @@ jobs:
         with:
           name: fixtures-${{ matrix.os }}
           path: testdata/eslogger/
+          if-no-files-found: error
+
+      # Unfiltered traffic for the prefilter benchmark (#8). Large and full of
+      # runner paths, so it's an artifact, never committed.
+      - name: Record system-wide traffic
+        if: inputs.traffic_seconds != '0'
+        env:
+          SECONDS_TO_RECORD: ${{ inputs.traffic_seconds }}
+        run: scripts/record-traffic.sh "$SECONDS_TO_RECORD" "$RUNNER_TEMP/traffic.jsonl.gz"
+
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        if: inputs.traffic_seconds != '0'
+        with:
+          name: traffic-${{ matrix.os }}
+          path: ${{ runner.temp }}/traffic.jsonl.gz
+          retention-days: 30
           if-no-files-found: error

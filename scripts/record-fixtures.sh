@@ -74,6 +74,10 @@ cd "$dir"
 echo "seed phrase decoy" >wallet.dat              # open (write), close (modified)
 cat wallet.dat >/dev/null                          # open (read), close
 echo "more" >>wallet.dat                           # open (write) of an existing file, close (modified)
+# Open through a different-case spelling. APFS is usually case-insensitive;
+# which spelling ES reports decides whether the prefilter must ignore case (#8).
+echo "case" >Mixed-Case.dat
+if [[ -e mixed-case.dat ]]; then cat mixed-case.dat >/dev/null; fi
 # (creating a file emits ES "create", not "open"; Trapline doesn't subscribe
 # to create because baits exist before anything touches them)
 ln wallet.dat wallet-link.dat                      # link
