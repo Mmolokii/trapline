@@ -30,6 +30,10 @@ type Options struct {
 	Speed float64
 	// Buffer is the capacity of the Events channel. Default 64.
 	Buffer int
+	// Keep, if set, sees each raw line before decoding and returns false to
+	// skip it, exactly as eslogger.Config.Keep does for the live source.
+	// Skipped lines aren't errors and aren't counted as dropped.
+	Keep func(line []byte) bool
 }
 
 // Source replays one recording. It implements source.Source.
@@ -72,7 +76,7 @@ func New(ctx context.Context, r io.Reader, opts Options) *Source {
 		done:   make(chan struct{}),
 		health: source.Health{State: source.StateStarting, Since: time.Now()},
 	}
-	go s.run(ctx, r, opts.Speed)
+	go s.run(ctx, r, opts.Speed, opts.Keep)
 	return s
 }
 
@@ -113,7 +117,7 @@ func (s *Source) setState(state source.State, reason source.Reason, detail strin
 	s.health.State, s.health.Reason, s.health.Detail = state, reason, detail
 }
 
-func (s *Source) run(ctx context.Context, r io.Reader, speed float64) {
+func (s *Source) run(ctx context.Context, r io.Reader, speed float64, keep func([]byte) bool) {
 	defer close(s.done)
 	defer close(s.events)
 
@@ -128,7 +132,7 @@ func (s *Source) run(ctx context.Context, r io.Reader, speed float64) {
 	)
 	for sc.Scan() {
 		line := sc.Bytes()
-		if len(line) == 0 {
+		if len(line) == 0 || (keep != nil && !keep(line)) {
 			continue
 		}
 		e, err := eslogger.Decode(line)
