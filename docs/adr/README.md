@@ -1,0 +1,26 @@
+# Architecture decision records
+
+One file per decision: `NNNN-short-title.md`, from [0000-template.md](0000-template.md). An accepted ADR's decision is never edited; a new ADR supersedes it.
+
+## Numbering
+
+Numbers are assigned in order. Before taking a number, check the reserved list. A plan or issue that cites an ADR that hasn't been written yet reserves its number here, in the same PR.
+
+## Reserved
+
+| Number | For | Milestone |
+|---|---|---|
+| 0008 | Alert UI: a small signed Swift helper app vs osascript vs cgo + AppKit | M6 |
+| 0009 | Signing identity, notarization and the `.pkg` layout | M7 |
+
+## Index
+
+| ADR | Decision | Status |
+|---|---|---|
+| [0001](0001-go-single-binary.md) | Go, shipped as one binary with daemon and agent as subcommands | Accepted |
+| [0002](0002-eslogger-as-the-first-event-source.md) | eslogger as the first event source, behind a `Source` interface | Accepted |
+| [0003](0003-freeze-with-pid-suspend.md) | Freeze with `pid_suspend`, fall back to `SIGSTOP`, check pidversion first | Accepted |
+| [0004](0004-privilege-separation.md) | Root daemon, unprivileged agent and CLI, one authenticated Unix socket | Accepted |
+| [0005](0005-allowlist-by-code-signing-identity.md) | Allowlist by code-signing identity, never by path | Accepted |
+| [0006](0006-yaml-config-json-state-jsonl-audit.md) | YAML for config, JSON for state, JSON Lines for the audit log | Accepted |
+| [0007](0007-bait-safety-rules.md) | Bait safety rules: never overwrite, never auto-read paths, never inside installed apps | Accepted |

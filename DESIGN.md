@@ -1,0 +1,81 @@
+# Trapline design
+
+_Version 1, written in M0 (2026-11-29). Sections marked **(planned)** describe code that doesn't exist yet; they're updated as each milestone lands._
+
+## 1. Goals and non-goals
+
+**Goals**
+- Detect any process that opens, reads, copies, renames, modifies or deletes a decoy file, within milliseconds, with a trustworthy identity for that process.
+- Freeze it before it can do more, and let the user decide what happens next.
+- Never break the user's machine: no damaged data, no broken tools, no frozen system processes.
+- Produce a forensic record good enough for an incident responder.
+
+**Non-goals (v1)**
+- Blocking the open before it happens (needs a native ES client; see [ADR 0002](docs/adr/0002-eslogger-as-the-first-event-source.md)).
+- Per-process network blocking (needs a Network Extension).
+- Defending against an attacker who already has root ([threat model](docs/threat-model.md)).
+- Platforms other than macOS (the architecture leaves room; nothing is built).
+
+## 2. Components
+
+```
+ eslogger ─stdout─▶ Source ─▶ Prefilter ─▶ Decoder ─▶ Matcher ─▶ Enricher ─▶ Policy ─▶ Responder
+                                                        ▲                       │          │
+                                              Bait manifest            Allowlist/config   Audit log
+                                                                                           │
+                                         IPC server (/var/run/trapline.sock) ◀─────────────┘
+                                              │                    │
+                                         agent (per user)       CLI
+```
+
+| Component | Package (planned) | Notes |
+|---|---|---|
+| Source | `internal/source`, `source/eslogger`, `source/replay` | Yields `event.Event`. eslogger runs in its own process group, supervised with exponential backoff; its stderr is captured to diagnose Full Disk Access failures. |
+| Prefilter | `source/eslogger` | Byte scan of each JSON line for the needle set: basenames of current baits plus tracked derivatives (destinations of `link`, `rename`, `clone`, `copyfile`, `exchangedata` whose source is a bait). Lines with no possible match are dropped without decoding. Starts as a `bytes.Contains` loop; Aho–Corasick only if the M1 benchmark needs it. |
+| Decoder | `source/eslogger` | Decodes only required fields into platform-neutral types. Unknown fields ignored; a missing required field marks the source degraded. |
+| Matcher | `internal/detect` | Two indexes: canonical path → bait, and `(dev, inode)` → bait. A hit on either is a detection. Deduplicates bursts (e.g. `open` then `close` of the same file by the same process) into one incident. |
+| Enricher | `internal/detect` | Builds the incident record from the event: process, parent, responsible process, signing info. Ancestry is looked up at detection time (`sysctl KERN_PROC_PID`); a parent that already exited is recorded as exited. |
+| Policy | `internal/policy` | Mode (Learning: alert on everything, freeze only unsigned, ad-hoc or un-notarized code; Enforcing), allowlist ([ADR 0005](docs/adr/0005-allowlist-by-code-signing-identity.md)), per-category severity. Output: Observe, Alert, Freeze or Kill. Pure function of (incident, config, allowlist). |
+| Responder | `internal/respond` | Freeze (`pid_suspend`, fallback `SIGSTOP`), Kill (`SIGKILL`), Resume. Freeze scope: the offender plus ancestors that are neither platform binaries nor allowlisted, stopping at the first platform binary. pidversion check and protected-process list first ([ADR 0003](docs/adr/0003-freeze-with-pid-suspend.md)). |
+| Audit log | `internal/audit` | JSONL, `fsync` per record, size-rotated ([ADR 0006](docs/adr/0006-yaml-config-json-state-jsonl-audit.md)). |
+| IPC | `internal/ipc` | Unix socket, `getpeereid` checks, versioned JSON requests with a size limit ([ADR 0004](docs/adr/0004-privilege-separation.md)). |
+| Bait engine | `internal/bait` | Catalog of categories; generator per category; planner applies the safety rules ([ADR 0007](docs/adr/0007-bait-safety-rules.md)); manifest records every file and directory created. |
+| Agent | `internal/notify`, `trapline agent` | Subscribes to incidents over IPC and shows them. MVP: `osascript`; v1.0: Swift helper (reserved ADR 0008). |
+
+## 3. The life of a detection (planned)
+
+1. A stealer, running as the user, calls `open("~/Library/Application Support/Exodus/exodus.wallet/seed.seco", O_RDONLY)`.
+2. The kernel completes the open and Endpoint Security delivers a NOTIFY `open` message to eslogger, which writes one JSON line to its stdout.
+3. The Source reads the line. The prefilter finds `seed.seco` in it, so it's decoded.
+4. The Matcher finds the path in the bait index. (Had the stealer opened a hard link with a different path, the `(dev, inode)` index would match instead.)
+5. The Enricher builds the incident: PID 4242, pidversion 17, `/usr/bin/osascript`, platform binary, parent `Free VPN.app` (team ID `ABCDE12345`, not notarized), operation `open (read)`, category `wallet/exodus`.
+6. Policy: mode Enforcing, not allowed (interpreters are never broadly allowed), category severity Freeze.
+7. Responder checks PID 4242's pidversion is still 17, calls `pid_suspend(4242)`, and confirms the task is suspended.
+8. The audit log gets two records: the detection and the freeze (method, latency from event timestamp to freeze).
+9. The IPC server pushes the incident to the console user's agent, which shows the alert. The user clicks Kill; the agent sends `kill {incident_id}`; the daemon re-checks pidversion and sends `SIGKILL`; that action is logged too.
+
+Every timestamp in the chain is recorded, so step 2 → step 7 latency is measured per incident, not estimated.
+
+## 4. Data formats (planned)
+
+- **Event** (`internal/event`): `{time, seq, op, file{path, dev, inode, mode, uid}, dest_path?, process{pid, pidversion, ppid, responsible_pid, exe, signing_id, team_id, platform_binary, cdhash, uid, tty}}`.
+- **Incident / audit record**: `{v: 1, id, time, kind: detection|action, category, bait_id, op, process{…}, ancestry[…], decision{mode, severity, reason}, action{type, method, ok, error?, latency_ms}}`.
+- **Manifest**: `{v: 1, created, baits: [{id, category, path, dev, inode, sha256, created_dirs[], planted_at, mtime}]}`.
+- **IPC**: request `{v: 1, id, method, params}`, response `{v: 1, id, result | error{code, message}}`, newline-delimited, 64 KiB maximum.
+
+## 5. Failure modes
+
+| Failure | Behaviour |
+|---|---|
+| eslogger can't start (no Full Disk Access) | Source reports `fda-missing`; `status` shows **NOT PROTECTED**; agent shows a one-time alert with the fix. Retry with backoff. |
+| eslogger exits mid-run | Restart with exponential backoff (cap 30 s); the gap is logged with its duration. |
+| eslogger JSON changes shape | Required field missing → source degraded, `status` says so, `doctor` names the field. |
+| Event backlog (daemon too slow) | Bounded channel; on overflow, drop prefiltered-out work first, never matched events; count and log drops. |
+| Freeze fails | Try `SIGSTOP`; if that fails too, escalate the alert ("could not freeze") and log the errno. |
+| Process exited before freeze | pidversion mismatch or `ESRCH`: record "exited", still alert. |
+| Daemon crash | launchd restarts it; the audit log's last partial line is skipped on read. |
+| Bait deleted or modified | Detected as an operation on a bait (by whom it was done); `baits list` shows it as missing; `baits plant` repairs. |
+
+## 6. Platform abstraction
+
+Everything from the Matcher onwards operates on `event.Event` and has no OS imports. Platform code is limited to: the Source implementation, the Responder implementation, the IPC peer-credential check, installed-app discovery and launchd integration, each behind an interface with a fake for tests. A Linux port would implement a fanotify Source and a `SIGSTOP`/cgroup-freezer Responder.

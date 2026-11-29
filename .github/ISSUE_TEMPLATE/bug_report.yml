@@ -1,0 +1,38 @@
+name: Bug report
+description: Something doesn't work as documented
+labels: [bug]
+body:
+  - type: markdown
+    attributes:
+      value: |
+        **Security vulnerabilities go through [private reporting](https://github.com/Mmolokii/trapline/security/advisories/new), not here.**
+        Please remove usernames, hostnames and home-directory paths from anything you paste.
+  - type: textarea
+    id: what
+    attributes:
+      label: What happened, and what did you expect?
+    validations:
+      required: true
+  - type: textarea
+    id: repro
+    attributes:
+      label: Steps to reproduce
+    validations:
+      required: true
+  - type: input
+    id: version
+    attributes:
+      label: "`trapline version` output"
+    validations:
+      required: true
+  - type: input
+    id: macos
+    attributes:
+      label: macOS version and chip (e.g. macOS 27.2, Apple M4)
+    validations:
+      required: true
+  - type: textarea
+    id: doctor
+    attributes:
+      label: "`trapline doctor` output (if available)"
+      render: text

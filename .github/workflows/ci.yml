@@ -1,0 +1,80 @@
+name: CI
+
+# The PR gate. Every `run:` here is a single-line command that `make ci`
+# (scripts/ci-local.sh) executes locally in the same order, so CI and local
+# can't drift. Keep each `run:` on one line; ci-local refuses multi-line
+# blocks. A step whose line ends in `# ci-only` is skipped locally.
+#
+# The job runs on the oldest and newest supported macOS (min_macos in
+# docs/BUILD_PROMPT.md). The job name is referenced by branch protection
+# (docs/branch-protection.md); don't rename it without updating that.
+
+on:
+  pull_request:
+  push:
+    branches: [main]
+
+permissions:
+  contents: read
+
+concurrency:
+  group: ci-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  check:
+    name: Lint, test, build (${{ matrix.os }})
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 20
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [macos-15, macos-26]
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+
+      - uses: actions/setup-go@d8cbb8045d7f43706b9177cceb36c1f91a6644d5 # v7.1.0
+        with:
+          go-version-file: go.mod
+          # No cache: this job builds release snapshots, and a poisoned cache
+          # could leak into them (zizmor cache-poisoning). The module graph
+          # is small; revisit if CI time grows.
+          cache: false
+
+      - name: Install golangci-lint (version pinned in the Makefile)
+        uses: golangci/golangci-lint-action@ba0d7d2ec06a0ea1cb5fa41b2e4a3ab91d21278a # v9.3.0
+        with:
+          version: v2.15.0
+          install-only: true
+
+      - name: Install GoReleaser
+        uses: goreleaser/goreleaser-action@a4f02ab5355a589de60d917a659ce617ed19b3de # v7.3.0
+        with:
+          version: "~> v2"
+          install-only: true
+
+      - name: go.mod tidy and verified
+        run: make mod-check
+
+      - name: Lint and format (golangci-lint)
+        run: make lint
+
+      - name: Tests (race detector, coverage gate)
+        run: make test
+
+      - name: Known vulnerabilities (govulncheck)
+        run: make vuln
+
+      - name: Workflow lint (actionlint)
+        run: make workflows
+
+      - name: Build
+        run: make build
+
+      - name: Smoke test the binary
+        run: ./bin/trapline version
+
+      - name: GoReleaser config and snapshot build
+        run: make release-check

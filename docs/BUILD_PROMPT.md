@@ -34,6 +34,22 @@ These override anything below that disagrees with them.
 4. **Detection is after the fact.** eslogger only carries NOTIFY events, so Trapline can't block an open; it reacts to one. The pitch is "caught and frozen within milliseconds of touching a decoy", never "blocked". Blocking (`AUTH_OPEN`) is a v2 goal that needs the native client.
 5. **"Network restriction" is out of v1.** macOS has no supported way to cut one process off the network without a Network Extension (another entitlement and a system extension). A frozen process sends nothing, so Freeze covers the realistic need. The README says this plainly.
 
+### Plan review (2026-11-29, before M1)
+
+A critical pass over sections 1–10 found the problems below. Each amendment overrides the text it contradicts and is folded into the relevant section.
+
+6. **The prefilter and inode matching contradicted each other.** A basename prefilter drops every line that doesn't mention a bait's name, but a hard link (or a clone or copy) of a bait has a *different* name, so the inode index would never see it. Fix: the prefilter's needle set is **dynamic**. `link`, `rename`, `clone`, `copyfile` and `exchangedata` events whose *source* is a bait are always caught (the source path contains a bait name), and their destination path is added to the needle set and the matcher's path index as a tracked derivative. The inode index stays as a second check on decoded events. Hard links created *before* Trapline started are found at plant time (`st_nlink > 1` on a fresh bait is impossible, so this only matters for re-plant and is checked then).
+7. **Learning mode left new users unprotected for a week**, the week they're most likely to have installed Trapline because they're worried. Fix: Learning mode **alerts** (it never stays silent) and freezes nothing *except* processes that are unsigned, ad-hoc signed, or not notarized, which are frozen from day one. Signed software from known teams is only reported, so the user can allow it. The README and the M5.5 dogfood week change to match.
+8. **Freezing only the offender misses the common stealer shape.** Many stealers run a payload through `osascript` or `curl` as a child of a malicious app; freezing the child leaves the parent running. Fix: the default freeze scope is the offender **plus its ancestors that are neither platform binaries nor allowlisted**, stopping at the first platform binary (Terminal, the user's shell, launchd). Freezing an unsigned, unallowlisted parent is low risk; freezing Terminal is never done. Configurable (`freeze_scope: process | untrusted-ancestors`).
+9. **Unverified claim removed.** Section 7 implied `~/Library/Application Support` is skipped by Spotlight content indexing. That isn't established; M3 measures which processes actually touch each bait location before any placement is chosen for that reason.
+10. **Two assumptions need a spike before M1's design is fixed:** (a) when the daemon (launchd job, root) spawns eslogger, is the daemon the TCC "responsible process", so that FDA on the `trapline` binary is enough? The man page only covers eslogger run directly as a daemon. (b) Can GitHub's macOS runners run `sudo eslogger`? If yes, live end-to-end tests run in CI rather than only locally. Both are issue #1 of M1.
+11. **Coverage tiers.** One 80% total is too weak for code that runs as root. From M1: **90%** for `detect`, `policy`, `respond` and the bait planner's safety rules; 80% elsewhere; enforced per package by a script, like Lockstep's tiers.
+12. **Until M7 signing, every upgrade loses Full Disk Access.** TCC keys an unsigned or ad-hoc binary's grant to its cdhash, which changes on every build. `trapline doctor` must detect "granted to an older build" and say so; `docs/troubleshooting.md` explains it. This raises the value of the Apple Developer account decision.
+13. **External alert sinks leak usernames.** File paths contain the home directory. Sinks send paths with `$HOME` replaced by `~` and the user name redacted unless `sinks.redact_paths: false`.
+14. **Start the prefilter simple.** With tens of baits, a loop of `bytes.Contains` over the needles may be fast enough; Aho–Corasick (a dependency or ~150 lines) only if M1's benchmark shows the loop costs too much CPU.
+15. **Ancestry is looked up, not tracked, in v0.1.** Subscribing to `fork`/`exec`/`exit` to keep a process tree adds a second high-volume stream. v0.1 walks parents at detection time (`sysctl KERN_PROC_PID`), accepting that a parent that already exited shows as "exited". Revisit in M3 if the dogfood week shows lost ancestry matters.
+16. **Browser-profile decoys need SQLite files** (`Login Data`, `Cookies`). That's a dependency decision (pure-Go `modernc.org/sqlite` vs cgo `mattn/go-sqlite3` vs committed template files patched at plant time) with an ADR in M2.
+
 ---
 
 ## 1. Name and tagline
@@ -95,7 +111,7 @@ These override anything below that disagrees with them.
 - **Placement:** fixed rules per category; skip any category whose real app is installed; never write into a real app's data directory; never into paths real tools read on their own (see §7).
 - **Manifest:** what was planted where, with hash, inode and timestamps; `trapline baits plant|list|remove`.
 - **Detection:** eslogger source, prefilter, matcher (path and inode), enrichment from event data.
-- **Response:** Learning mode (observe only) for the first 7 days, then Alert or Freeze per category. `pid_suspend` with `SIGSTOP` fallback. `trapline resume <pid>` and `trapline kill <pid>`.
+- **Response:** Learning mode for the first 7 days (alerts on everything, freezes only unsigned, ad-hoc or un-notarized processes; §0.7), then Alert or Freeze per category. Freeze scope: the offender plus untrusted ancestors (§0.8). `pid_suspend` with `SIGSTOP` fallback. `trapline resume <pid>` and `trapline kill <pid>`.
 - **Allowlist:** by signing ID plus team ID (or cdhash for unsigned binaries). Built-in defaults for Apple platform services that read every file (Spotlight, Time Machine, QuickLook, iCloud file provider).
 - **UX:** daemon plus LaunchAgent, `osascript` notification, CLI (`status`, `baits`, `allow`, `logs`, `resume`, `kill`, `test`, `doctor`, `install`, `uninstall`).
 - **`trapline test`**: opens a bait from a throwaway child process and checks, end to end, that it was detected, frozen and logged. Users get a real "am I protected?" answer, and the project gets an honest end-to-end test.
@@ -106,7 +122,7 @@ These override anything below that disagrees with them.
 
 - All categories: passwords (`passwords.xlsx`-style decoys, Apple Notes export look-alikes), wallets (MetaMask vault in a non-installed browser, Exodus, Electrum, Atomic, Ledger Live), browser profiles (Chrome, Brave, Edge, Firefox), Discord and Telegram session data, AWS / GCP / Azure keys, SSH keys, `.env` files, 2FA backup codes, KeePass `.kdbx`.
 - `trapline baits refresh`: regenerate content and timestamps on a schedule so baits age like real files.
-- Kill severity; per-category severity in config; freeze scope option (process, or process group).
+- Kill severity; per-category severity in config; `freeze_scope` option (`process` or `untrusted-ancestors`).
 - Detection of tampering: someone sending `SIGCONT` to a frozen process, `pid_resume`, killing the agent, deleting or editing baits, stopping eslogger.
 - Signed and notarized `.pkg` (Developer ID), a Homebrew tap, a clean one-command uninstall that removes every bait and verifies it did.
 - Swift alert helper: native notification with actions, and a detail window (process tree, signing, file, time, recommended action).
@@ -226,7 +242,7 @@ Each milestone is one or more PRs and ends with "done when". Estimates are rough
 - **Done when:** `sudo trapline install` on a clean Mac leads to a working, auto-starting daemon; `trapline test` passes; `sudo trapline uninstall` removes every file it created.
 
 ### M5.5 · Dogfood week (~2 h of work, 7 days elapsed)
-- Run in Learning mode on the author's Mac for 7 days; then switch to Enforcing
+- Run in Learning mode on the author's Mac for 7 days (alerts on, freezes only untrusted code); then switch to Enforcing
 - **Done when:** a false-positive report (real counts, which processes, which baits) is in `docs/performance.md`, defaults are tuned from it, and a simulated stealer (a script that walks wallet and browser paths and zips them) is frozen before it reaches the zip step.
 
 ### M6 · Alerts and UX (~15 h)
@@ -250,13 +266,13 @@ Each milestone is one or more PRs and ends with "done when". Estimates are rough
 | Challenge | Why it's hard | Mitigation |
 |---|---|---|
 | **eslogger isn't an API** | Apple can change the JSON on any release. | Decode only the fields we need, tolerate unknown ones, fail loudly (health status "degraded") on missing required fields; fixtures per macOS version in `testdata/`; a CI job that runs the decoder against every fixture set. Native ES client as the long-term answer. |
-| **Event volume** | Subscribing to `open` system-wide means thousands of events a second; decoding all of them costs real CPU. | Byte-level prefilter before decode; measure in M1 and set a CPU budget. With a native client, inverted muting removes the problem. |
-| **False positives** | Spotlight, Time Machine, QuickLook, iCloud Drive sync, backup tools and antivirus read every file. | Allowlist platform services by signing identity; Learning mode for 7 days; warn when Desktop and Documents sync to iCloud; prefer bait locations those tools skip (`~/Library/Application Support` is excluded from Spotlight content indexing for many file types; verify per location in M3). |
+| **Event volume** | Subscribing to `open` system-wide means thousands of events a second; decoding all of them costs real CPU. | Byte-level prefilter before decode, with a dynamic needle set so derivatives of baits stay visible (§0.6); measure in M1 and set a CPU budget. With a native client, inverted muting removes the problem. |
+| **False positives** | Spotlight, Time Machine, QuickLook, iCloud Drive sync, backup tools and antivirus read every file. | Allowlist platform services by signing identity; Learning mode for 7 days; warn when Desktop and Documents sync to iCloud; choose bait locations from M3's measurements of which processes actually touch each location (§0.9). |
 | **Baits that break real tools** | A fake `~/.ssh/id_ed25519` makes `ssh` offer it; a fake `~/.aws/credentials` breaks the AWS CLI; a fake profile inside a real browser's folder can corrupt it. | Hard safety rules, enforced in code and tested: never overwrite an existing file; never plant in a path a real tool reads automatically; never write inside the data directory of an installed app; plant app data only for apps that aren't installed. |
 | **Bait fingerprinting** | If baits share a marker, stealers will learn to skip them. | Content is randomised per install; no "trapline" string, xattr or common timestamp; the manifest is root-only 0600 so an unprivileged process can't list baits; timestamps are back-dated and varied. |
 | **Detection is after the fact** | NOTIFY events arrive after the open; the stealer may already have read real files before it reached a bait. | Freeze within milliseconds (measured); place baits where stealers look first (wallet and browser paths they enumerate); be honest in the README that Trapline limits damage and gives you evidence, it doesn't prevent the first read. |
 | **PID reuse** | Between the event and the freeze, the process could exit and its PID be recycled. | Compare the event's audit-token pidversion with the live process's before acting; never act on a mismatch. |
-| **Freezing the wrong thing** | Freezing `launchd`, `WindowServer`, or the user's shell would hurt the user. | Protected-process list (PID 1, kernel, our own processes, a short list of system-critical signing IDs); Freeze acts on the offender only by default; parents are shown, not frozen. |
+| **Freezing the wrong thing** | Freezing `launchd`, `WindowServer`, or the user's shell would hurt the user. | Protected-process list (PID 1, kernel, our own processes, a short list of system-critical signing IDs); Freeze scope stops at the first platform binary, so Terminal, shells and launchd are never frozen (§0.8). |
 | **Full Disk Access** | The daemon binary needs FDA; users find TCC confusing, and grants break when the binary's code signature changes. | `trapline doctor` detects the exact eslogger error, opens the right Settings pane and says which binary to add; a stable install path and a stable signing identity (M7); MDM profile documented for fleets. |
 | **Root daemon running a user-writable binary** | Homebrew's prefix is writable by admin users; a LaunchDaemon pointing there is a privilege-escalation path. | `install` copies the binary to a root-owned directory (`/Library/Application Support/Trapline/bin`, `root:wheel 0755`) and the plist points there. Tested in M5. |
 | **Self-protection** | A user-level attacker can kill the agent or delete baits; a root attacker can do anything. | The daemon is root, launchd restarts it; tampering with baits, the agent or frozen processes raises its own alert (v1.0). Root attackers are explicitly out of scope ([threat model](threat-model.md)). |

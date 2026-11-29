@@ -1,0 +1,51 @@
+# Threat model
+
+_Version 1 (M0, 2026-11-29). Reviewed at the end of M8 against the built system._
+
+## Assets
+
+1. The user's real secrets: wallet files and seed phrases, browser passwords, cookies and session tokens, messaging sessions, SSH and cloud keys, `.env` secrets.
+2. The integrity of Trapline itself: its binary, configuration, allowlist, bait manifest and audit log.
+3. The user's machine staying usable: no broken tools, no frozen system processes, no damaged data.
+
+## Attackers
+
+| Attacker | Capabilities | In scope? |
+|---|---|---|
+| **A1. Commodity infostealer**, running once as the user (via a cracked app, fake installer, malicious script) | Reads anything the user can read, spawns processes, uses `osascript` to phish the user's password, zips and uploads | **Yes, primary target** |
+| **A2. Persistent user-level malware** that knows Trapline exists | Everything A1 can do, plus time to look around: list files, kill user processes, edit user-owned files, try to unfreeze its siblings | **Yes**: detection of tampering, baits that are hard to fingerprint |
+| **A3. Malware with admin group membership but not root** | Can write to admin-writable paths such as Homebrew's prefix | **Yes**: the daemon never runs from an admin-writable path ([ADR 0004](adr/0004-privilege-separation.md)) |
+| **A4. Root-level attacker** (phished the password and escalated, or exploited the kernel) | Can stop launchd jobs, edit any file, unload anything | **No.** Trapline may still catch the first steps before escalation, but can't protect itself from root |
+| **A5. Local user abusing Trapline** | Uses Trapline's privileges to freeze or kill others' processes, or to read files | **Yes**: IPC is authenticated; changes need admin; Trapline never reads or returns file contents |
+
+## Trust boundaries
+
+1. **Kernel → eslogger → daemon.** We trust Endpoint Security's process identity (audit tokens, code-signing fields). We don't trust eslogger's output format to stay stable ([ADR 0002](adr/0002-eslogger-as-the-first-event-source.md)).
+2. **Daemon (root) ↔ agent and CLI (user).** The Unix socket. Every request is authenticated by peer UID/GID and size-limited. The daemon never executes anything a client sends and never returns file contents.
+3. **Daemon → user's home directory.** The bait engine writes into a directory the user (and A1/A2) control. It must not follow symlinks planted by an attacker to write elsewhere as root: every write uses `O_NOFOLLOW` and `O_EXCL`, and parent directories are checked with `lstat`, owned by the user, before writing. Planting runs with the user's credentials where possible (drop to the user's UID for file creation).
+4. **Daemon → external sinks** (ntfy, Discord, webhooks). Outbound only, TLS, no secrets in logs; alert payloads contain process and file metadata, never file contents.
+
+## Threats and mitigations
+
+| # | Threat | Mitigation | Status |
+|---|---|---|---|
+| T1 | Stealer reads real secrets before it touches a bait | Bait placement favours locations stealers enumerate first; fast freeze. Residual risk is documented, not hidden | Design |
+| T2 | Stealer fingerprints and skips baits | Per-install random content, varied back-dated timestamps, no markers, manifest is root `0600` | Design (M2) |
+| T3 | A2 unfreezes a frozen sibling with `SIGCONT` | `pid_suspend` can't be undone with signals; `signal`/`proc_suspend_resume` events raise a tamper alert | Design (M4, v1.0) |
+| T4 | A2 kills the agent so alerts go unseen | launchd restarts it; daemon still freezes; tamper alert on restart; external sinks as a second channel | Design (M6) |
+| T5 | A2 deletes or edits baits | Operations on baits are detections; `status` shows missing baits | Design (M3) |
+| T6 | A3 replaces the daemon binary | Daemon runs from a `root:wheel` copy; `doctor` verifies ownership and modes | Design (M5) |
+| T7 | A1/A2 plants a symlink so the root planter writes elsewhere | `O_NOFOLLOW`, `O_EXCL`, `lstat` checks; create as the user's UID | Design (M2) |
+| T8 | A recycled PID gets frozen or killed | pidversion check before every action ([ADR 0003](adr/0003-freeze-with-pid-suspend.md)) | Design (M4) |
+| T9 | Malware masquerades as an allowed process | Allowlist by code-signing identity, interpreters never broadly allowed ([ADR 0005](adr/0005-allowlist-by-code-signing-identity.md)) | Design (M3) |
+| T10 | A5 uses the CLI to freeze or kill another user's processes | Changes need admin group; actions only on processes tied to an open incident | Design (M5) |
+| T11 | Crafted eslogger output (or a parser bug) crashes the daemon | Decoder fuzzed; panics in the pipeline are recovered per event and logged; launchd restarts on crash | Design (M1) |
+| T12 | Trapline breaks legitimate tools or freezes a system process | Bait safety rules ([ADR 0007](adr/0007-bait-safety-rules.md)), learning mode, protected-process list | Design (M2–M4) |
+| T13 | Audit log tampering by a user-level attacker | Root-owned `0600`; optional forwarding to an external sink | Design (M4, M6) |
+| T14 | Compromised dependency or release pipeline | Minimal dependencies, `go mod verify`, govulncheck, actions pinned to SHAs, zizmor, signed and notarized releases with checksums | M0 (CI), M7 (signing) |
+
+## Out of scope
+
+- Root or kernel attackers (A4).
+- Physical access attacks.
+- Data the stealer obtains without reading files (keychain via phished password prompts, screen capture, clipboard). Trapline may catch the same process touching a bait, but doesn't watch these channels.

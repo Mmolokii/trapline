@@ -1,0 +1,31 @@
+// Package cli defines Trapline's command-line interface. Commands are thin:
+// they parse flags, call into the internal packages and format the result.
+package cli
+
+import (
+	"io"
+
+	"github.com/spf13/cobra"
+)
+
+// NewRootCommand builds the `trapline` command tree. Output goes to out and
+// errors to errOut, so tests can run commands without touching the terminal.
+func NewRootCommand(out, errOut io.Writer) *cobra.Command {
+	root := &cobra.Command{
+		Use:   "trapline",
+		Short: "Decoy credentials that catch infostealers in the act, on macOS",
+		Long: `Trapline plants realistic decoy files (wallets, browser profiles, keys,
+.env files) where infostealers look for them. Legitimate apps have no reason
+to open them. When a process does, Trapline identifies it, freezes it and
+tells you.
+
+Trapline is pre-alpha: detection and response land in milestones M1 to M5.
+See https://github.com/Mmolokii/trapline/blob/main/PROGRESS.md`,
+		SilenceUsage:  true,
+		SilenceErrors: true,
+	}
+	root.SetOut(out)
+	root.SetErr(errOut)
+	root.AddCommand(newVersionCommand())
+	return root
+}

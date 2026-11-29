@@ -1,0 +1,10 @@
+# Every change needs the maintainer's review. Paths that run as root or
+# shape the release pipeline are listed explicitly so that stays true if
+# more owners are added later.
+*                       @Mmolokii
+/.github/               @Mmolokii
+/internal/respond/      @Mmolokii
+/internal/ipc/          @Mmolokii
+/internal/bait/         @Mmolokii
+/packaging/             @Mmolokii
+/.goreleaser.yaml       @Mmolokii

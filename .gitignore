@@ -1,0 +1,18 @@
+# Build output
+/bin/
+/dist/
+coverage.out
+*.test
+*.prof
+
+# Editors and OS
+.DS_Store
+.idea/
+.vscode/
+*.swp
+
+# Local configuration and secrets: never commit
+.env
+.env.*
+!.env.example
+.claude/settings.local.json

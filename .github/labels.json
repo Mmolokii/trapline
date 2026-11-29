@@ -1,0 +1,28 @@
+{
+  "labels": [
+    { "name": "bug", "color": "d73a4a", "description": "Something doesn't work as documented" },
+    { "name": "enhancement", "color": "a2eeef", "description": "New feature or improvement" },
+    { "name": "documentation", "color": "0075ca", "description": "Docs only" },
+    { "name": "security-sensitive", "color": "b60205", "description": "Runs as root, touches user files or acts on processes: needs the safety checklist" },
+    { "name": "needs-adr", "color": "fbca04", "description": "A decision that needs an ADR before merge" },
+    { "name": "no-issue", "color": "cfd3d7", "description": "PR that doesn't need a linked issue (trivial fix)" },
+    { "name": "area:source", "color": "5319e7", "description": "Event source (eslogger, replay)" },
+    { "name": "area:detect", "color": "5319e7", "description": "Matcher and enrichment" },
+    { "name": "area:policy", "color": "5319e7", "description": "Modes, severities, allowlist" },
+    { "name": "area:respond", "color": "5319e7", "description": "Freeze, kill, resume" },
+    { "name": "area:bait", "color": "5319e7", "description": "Bait generation and placement" },
+    { "name": "area:ux", "color": "5319e7", "description": "CLI, agent, alerts" },
+    { "name": "area:packaging", "color": "5319e7", "description": "launchd, pkg, Homebrew, releases" },
+    { "name": "area:ci", "color": "5319e7", "description": "Workflows and tooling" },
+    { "name": "M0", "color": "c5def5", "description": "Milestone 0: foundations" },
+    { "name": "M1", "color": "c5def5", "description": "Milestone 1: event source" },
+    { "name": "M2", "color": "c5def5", "description": "Milestone 2: bait engine" },
+    { "name": "M3", "color": "c5def5", "description": "Milestone 3: detection" },
+    { "name": "M4", "color": "c5def5", "description": "Milestone 4: response" },
+    { "name": "M5", "color": "c5def5", "description": "Milestone 5: daemon, IPC, CLI" },
+    { "name": "M6", "color": "c5def5", "description": "Milestone 6: alerts and UX" },
+    { "name": "M7", "color": "c5def5", "description": "Milestone 7: packaging and release" },
+    { "name": "M8", "color": "c5def5", "description": "Milestone 8: hardening and v1.0" }
+  ],
+  "remove": ["good first issue", "help wanted", "invalid", "question", "wontfix", "duplicate"]
+}
