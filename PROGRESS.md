@@ -2,7 +2,7 @@
 
 _Last updated: 2026-11-29_ · **Build mode** (no learner tasks)
 
-> Narrative status. GitHub issues are the system of record for individual pieces of work. The plan is [docs/BUILD_PROMPT.md](docs/BUILD_PROMPT.md).
+> Narrative status. The [Trapline board](https://github.com/users/Mmolokii/projects/6) and its issues are the system of record for individual pieces of work. The plan is [docs/BUILD_PROMPT.md](docs/BUILD_PROMPT.md).
 
 ## Milestones
 
@@ -40,10 +40,11 @@ _Last updated: 2026-11-29_ · **Build mode** (no learner tasks)
 
 - Plan reviewed before M1: amendments §0.6–§0.16 in `docs/BUILD_PROMPT.md` (dynamic prefilter needles for hard links and copies, learning mode that still freezes untrusted code, freeze scope including untrusted ancestors, coverage tiers, FDA loss on unsigned upgrades, and two spikes for M1)
 - Branch protection: ruleset `main` with 7 required checks, squash only, no bypass ([docs/branch-protection.md](docs/branch-protection.md)); Dependabot alerts and private vulnerability reporting on
-- Milestones M0–M8 and their issues created on GitHub
+- 10 GitHub milestones (M0–M8 plus M5.5), 51 issues with acceptance criteria (#3–#53), all on the [project board](https://github.com/users/Mmolokii/projects/6)
+- M1 starts with the spike in #3
 
 **Next**
-- M1: start with the spike on eslogger under launchd and on GitHub's runners
+- M1: #3 spike first, then #4 (event types) and #5–#11
 
 ## Decisions pending (the author's)
 
