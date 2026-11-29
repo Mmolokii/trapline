@@ -4,14 +4,22 @@
 package main
 
 import (
+	"context"
 	"fmt"
 	"os"
+	"os/signal"
+	"syscall"
 
 	"github.com/Mmolokii/trapline/internal/cli"
 )
 
 func main() {
-	if err := cli.NewRootCommand(os.Stdout, os.Stderr).Execute(); err != nil {
+	// Ctrl-C or SIGTERM cancels the command's context, so long-running
+	// commands (debug events, later the daemon) stop cleanly.
+	ctx, stop := signal.NotifyContext(context.Background(), os.Interrupt, syscall.SIGTERM)
+	err := cli.NewRootCommand(os.Stdout, os.Stderr).ExecuteContext(ctx)
+	stop()
+	if err != nil {
 		fmt.Fprintln(os.Stderr, "trapline:", err)
 		os.Exit(1)
 	}

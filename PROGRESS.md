@@ -44,7 +44,7 @@ _Last updated: 2026-11-29_ · **Build mode** (no learner tasks)
 - M1 starts with the spike in #3
 
 **Next**
-- M1: #9 (`trapline debug events`), #10 (real-hardware measurements), #11 (coverage tiers), #54 (live tests in CI)
+- M1: #10 (real-hardware measurements), #11 (coverage tiers), #54 (live tests in CI)
 
 ## M1 status
 
@@ -61,7 +61,8 @@ _Last updated: 2026-11-29_ · **Build mode** (no learner tasks)
 - **#6** ([#57](https://github.com/Mmolokii/trapline/pull/57)): eslogger decoder for all 11 operations; fixtures for macOS 15.8.2, 26.7.2 (runners) and 27.2.1 (author's Mac); scrubbing enforced by a test; 12M fuzz executions without a failure. Recordings showed escaped slashes, signed `st_dev`, `create` instead of `open` for new files, and that a copied Apple binary is killed at launch with SIP on
 - **#5** ([#58](https://github.com/Mmolokii/trapline/pull/58)): replay source
 - **#7** ([#59](https://github.com/Mmolokii/trapline/pull/59)): eslogger run and supervised as a child process (own process group, backoff to 30 s, stderr classified into health, SIGTERM then SIGKILL)
-- **#8**: prefilter. The planned `bytes.Contains` loop cost more than decoding at 50 names; replaced by one pass over name fields with a hash lookup: 1.8–2.0 µs per line at any name count, pipeline 5.2× cheaper ([performance](docs/performance.md#prefilter-m1-8), [ADR 0011](docs/adr/0011-prefilter-single-pass-name-field-scan.md))
+- **#8** ([#60](https://github.com/Mmolokii/trapline/pull/60)): prefilter. The planned `bytes.Contains` loop cost more than decoding at 50 names; replaced by one pass over name fields with a hash lookup: 1.8–2.0 µs per line at any name count, pipeline 5.2× cheaper ([performance](docs/performance.md#prefilter-m1-8), [ADR 0011](docs/adr/0011-prefilter-single-pass-name-field-scan.md))
+- **#9**: `trapline debug events`, verified live on the author's Mac (cat/bat, `cp -c`, append). The Full Disk Access hint names the app by walking parent processes, because sudo clears `$TERM_PROGRAM`
 
 ## Decisions pending (the author's)
 

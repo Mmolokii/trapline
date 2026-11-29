@@ -27,5 +27,6 @@ See https://github.com/Mmolokii/trapline/blob/main/PROGRESS.md`,
 	root.SetOut(out)
 	root.SetErr(errOut)
 	root.AddCommand(newVersionCommand())
+	root.AddCommand(newDebugCommand(liveDebugDeps()))
 	return root
 }
