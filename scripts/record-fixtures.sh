@@ -78,12 +78,6 @@ src, dst = os.path.join(d, "wallet.dat"), os.path.join(d, "wallet-copy.dat")
 COPYFILE_ALL = 0x000F
 if libc.copyfile(src.encode(), dst.encode(), None, COPYFILE_ALL) != 0:
     print("copyfile(3) failed:", os.strerror(ctypes.get_errno()), file=sys.stderr)
-# The ES copyfile event belongs to the copyfile(2) system call (SYS_copyfile,
-# 227), which copyfile(3) doesn't use. Call it directly; like exchangedata,
-# it may be reported even if the filesystem rejects it.
-SYS_copyfile = 227
-if libc.syscall(SYS_copyfile, src.encode(), os.path.join(d, "wallet-sys-copy.dat").encode(), 0o644, 0) != 0:
-    print("copyfile(2) failed:", os.strerror(ctypes.get_errno()), file=sys.stderr)
 # exchangedata: deprecated, but still reported when called.
 a, b = os.path.join(d, "swap-a.dat"), os.path.join(d, "swap-b.dat")
 for p in (a, b):
@@ -94,6 +88,20 @@ if libc.exchangedata(a.encode(), b.encode(), 0) != 0:
 # truncate
 os.truncate(os.path.join(d, "wallet-clone.dat"), 0)
 PY
+# copyfile: the ES event belongs to the copyfile(2) system call, which
+# copyfile(3) above doesn't use. Called from C because syscall() is variadic,
+# and on Apple silicon ctypes can't pass variadic arguments correctly.
+cat >"$work/sys_copyfile.c" <<'C'
+#include <stdio.h>
+#include <unistd.h>
+#include <sys/syscall.h>
+int main(int argc, char **argv) {
+  if (syscall(SYS_copyfile, argv[1], argv[2], 0644, 0) != 0) { perror("copyfile(2)"); return 1; }
+  return 0;
+}
+C
+cc -Wno-deprecated-declarations -o "$work/sys_copyfile" "$work/sys_copyfile.c"
+"$work/sys_copyfile" "$dir/wallet.dat" "$dir/wallet-sys-copy.dat" || echo "copyfile(2) step failed: $?" >&2   # copyfile
 rm wallet-renamed.dat                              # unlink
 
 # signal and proc_suspend_resume: target a copy of sleep that lives in the
