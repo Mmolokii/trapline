@@ -2,9 +2,56 @@
 
 Every number here comes from a command that was run, with its output, the machine and the method (AGENTS.md never-do #7). Sections are added as milestones land; nothing is estimated.
 
-## Event delivery from eslogger (M1, #3)
+## Live measurements on a real Mac (M1, #10)
 
-From the eslogger spike ([ADR 0010](adr/0010-eslogger-process-group-and-ci-runners.md)), Apple M4, macOS 27.2.1, SIP enabled, 100 probe opens on an otherwise quiet machine: delay from the kernel's event timestamp to the line being read was **p50 90 ms, p90 225 ms, max 251 ms**. eslogger delivers events in batches, so this delay applies to every detection while eslogger is the source. Issue #10 measures it properly (idle and busy, ≥1,000 opens); until then, no latency figure is claimed.
+### Method
+
+- **Machine:** Mac16,12, Apple M4 (10 cores), 16 GB, macOS 27.2.1 (26B131), **SIP enabled**. Trapline c230c10, Go 1.27.4. Measured 2026-11-29, about 23:00 local time, with the usual desktop apps open.
+- **Tool:** `trapline debug measure` (`internal/measure`), run as root from a terminal with Full Disk Access. For each run it:
+  1. runs the live eslogger source for 30 s with every line decoded (`decode-all`), counting eslogger's lines and sampling CPU before and after: Trapline's own with `getrusage(RUSAGE_SELF)` (user + system), eslogger's with `ps -o cputime`;
+  2. repeats that for 30 s with the prefilter, as Trapline runs;
+  3. opens a probe file 1,000 times from its own process, about 20 ms apart (jittered ±50%), waiting for each open's event before the next. Each delay is measured from the event's kernel timestamp to the decoded event arriving in Trapline.
+- **Load:** the busy run adds a separate process opening and reading system files at 2,000 opens/s (`--load-rate 2000`), so its CPU isn't counted as Trapline's.
+- **Raw reports:** [`measurements/2026-11-29-m4-idle.json`](measurements/2026-11-29-m4-idle.json) and [`measurements/2026-11-29-m4-load2000.json`](measurements/2026-11-29-m4-load2000.json).
+- **One run each.** The two idle 30-second windows, back to back, saw 323 and 80 lines/s, so treat idle rates as an order of magnitude. Repeated runs come with the dogfood week (M5.5).
+
+```bash
+sudo ./bin/trapline debug measure --out idle.json
+```
+
+```bash
+sudo ./bin/trapline debug measure --load-rate 2000 --out busy.json
+```
+
+### Event rate and CPU
+
+CPU is per cent of one core over the 30 s window.
+
+| Run | Lines/s (system-wide) | Lines decoded | Trapline CPU | eslogger CPU |
+|---|---|---|---|---|
+| Idle, decode every line | 323 (9,693 in 30 s) | 100% | 1.89% (566 ms) | 4.27% (1,280 ms) |
+| Idle, prefilter | 80 (2,413 in 30 s) | 2.98% | 0.29% (88 ms) | 1.43% (430 ms) |
+| Busy, decode every line | 4,203 (126,092 in 30 s) | 100% | 14.85% (4,456 ms) | 40.67% (12,200 ms) |
+| Busy, prefilter | 4,187 (125,617 in 30 s) | 0.09% | **7.50%** (2,250 ms) | **40.37%** (12,110 ms) |
+
+- **The prefilter halves Trapline's CPU under load** (14.85% → 7.50%) by decoding 0.09% of lines instead of all of them. At idle the share kept is higher (2.98%), because the always-kept process events are a larger part of a small total.
+- **eslogger is the dominant cost: about 40% of a core at 4,200 lines/s**, the same with or without the prefilter, because it serialises every open and close on the system to JSON before Trapline sees anything. Trapline can't reduce that; a native Endpoint Security client with kernel-side path muting would (ADR 0002, ADR 0011).
+- **Unexplained gap:** live, Trapline costs about 18 µs per line with the prefilter (2,250 ms / 125,617 lines), where the replay benchmark below measured 2.2 µs. The benchmark reads from memory on whatever core the scheduler picks; the live source reads a pipe in a root process. Pipe reads, scheduling on efficiency cores and Go runtime overhead are all plausible; none is proven. To be profiled in M5, when the daemon exists (#66).
+
+### Delivery latency
+
+From the kernel's timestamp on an open to the decoded event arriving in Trapline, 1,000 opens per run, none missed:
+
+| Run | min | p50 | p90 | p95 | p99 | max |
+|---|---|---|---|---|---|---|
+| Idle | 2.3 ms | **252.1 ms** | 252.2 ms | 252.2 ms | 252.4 ms | 265.0 ms |
+| Busy (2,000 opens/s) | 0.6 ms | **6.8 ms** | 11.0 ms | 11.6 ms | 12.7 ms | 25.2 ms |
+
+**On an idle Mac almost every event waits about 252 ms; under load, about 7 ms.** That fits eslogger flushing its output 250 ms after the first unflushed write, or sooner when its buffer fills: when traffic is light, each event waits the full timer; when it's heavy, the buffer fills in milliseconds. The #3 spike saw the same ceiling (max 252 ms). Consequences:
+
+- Detection is *slowest* on a quiet machine. A stealer that touches many files generates the traffic that speeds its own detection.
+- Every freeze happens at least this long after the open, before Trapline does anything itself. Measured open-to-frozen time comes in M4 (#29); until then the README claims no freeze latency.
+- Running eslogger under a pty didn't help in the spike (ADR 0010). Ideas for shortening the idle delay without the native client are tracked in #65.
 
 ## Prefilter (M1, #8)
 

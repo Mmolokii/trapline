@@ -5,7 +5,7 @@ _Version 1, written in M0 (2026-11-29). Sections marked **(planned)** describe c
 ## 1. Goals and non-goals
 
 **Goals**
-- Detect any process that opens, reads, copies, renames, modifies or deletes a decoy file, within milliseconds, with a trustworthy identity for that process.
+- Detect any process that opens, reads, copies, renames, modifies or deletes a decoy file, as fast as the event source allows, with a trustworthy identity for that process. With eslogger that's a median of about 7 ms on a busy Mac and about 252 ms on an idle one (eslogger's output buffering; [measured](docs/performance.md#live-measurements-on-a-real-mac-m1-10), #65).
 - Freeze it before it can do more, and let the user decide what happens next.
 - Never break the user's machine: no damaged data, no broken tools, no frozen system processes.
 - Produce a forensic record good enough for an incident responder.
