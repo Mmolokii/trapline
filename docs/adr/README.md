@@ -24,3 +24,4 @@ Numbers are assigned in order. Before taking a number, check the reserved list. 
 | [0005](0005-allowlist-by-code-signing-identity.md) | Allowlist by code-signing identity, never by path | Accepted |
 | [0006](0006-yaml-config-json-state-jsonl-audit.md) | YAML for config, JSON for state, JSON Lines for the audit log | Accepted |
 | [0007](0007-bait-safety-rules.md) | Bait safety rules: never overwrite, never auto-read paths, never inside installed apps | Accepted |
+| [0010](0010-eslogger-process-group-and-ci-runners.md) | eslogger in its own process group; live tests on GitHub's macOS runners | Accepted (FDA question open) |
