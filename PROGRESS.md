@@ -8,8 +8,8 @@ _Last updated: 2026-11-29_ · **Build mode** (no learner tasks)
 
 | Milestone | Status |
 |---|---|
-| M0 · Foundations | 🟡 In review |
-| M1 · Event source | 🟡 In progress (#3 spike) |
+| M0 · Foundations | ✅ Done ([#2](https://github.com/Mmolokii/trapline/pull/2)) |
+| M1 · Event source | 🟡 In progress |
 | M2 · Bait engine | ⚪ Not started |
 | M3 · Detection | ⚪ Not started |
 | M4 · Response | ⚪ Not started |
@@ -19,7 +19,7 @@ _Last updated: 2026-11-29_ · **Build mode** (no learner tasks)
 | M7 · Packaging and release | ⚪ Not started |
 | M8 · Hardening and v1.0 | ⚪ Not started |
 
-## M0 status
+## M0 status (done)
 
 **Done**
 - Name chosen: **Trapline** (BUILD_PROMPT §0.1 explains why not Tripwire or Snare)
@@ -44,11 +44,11 @@ _Last updated: 2026-11-29_ · **Build mode** (no learner tasks)
 - M1 starts with the spike in #3
 
 **Next**
-- M1: #3 spike first, then #4 (event types) and #5–#11
+- M1: #4 (event types) in progress; then #5–#11 and #54
 
 ## M1 status
 
-**#3 spike** ([ADR 0010](docs/adr/0010-eslogger-process-group-and-ci-runners.md))
+**#3 spike, done** ([#55](https://github.com/Mmolokii/trapline/pull/55), [ADR 0010](docs/adr/0010-eslogger-process-group-and-ci-runners.md))
 - eslogger's process-group suppression hides the starter *and its children*; the daemon must use a new process group (confirmed on macOS 15 and 26 runners)
 - A LaunchDaemon can spawn eslogger; GitHub's runners can run it as root (SIP is off there), so live tests go into CI (#54)
 - Delivery delay on runners is noisy (p50 11–598 ms across runs); no latency claim until #10 measures real hardware
