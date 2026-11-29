@@ -26,3 +26,5 @@ Either way the recording is scrubbed by `scripts/scrub-fixtures`: user name, hom
 - Creating a file emits `create`, not `open`; only opening an existing file emits `open`.
 - `exchangedata` and `copyfile(2)` are reported even though APFS rejects both calls.
 - eslogger ignores `SIGINT`; `SIGTERM` stops it and flushes its output.
+- With SIP enabled (a real Mac, unlike GitHub's runners), macOS kills a copy of an Apple binary such as `/bin/sleep` run from outside its system location (`SIGKILL` at launch, most likely launch constraints), so the recorder compiles its own signal target.
+- On a real Mac, Gatekeeper (`com.apple.syspolicyd`) and XProtect (`com.apple.XprotectFramework.AnalysisService`) open every newly created executable and its parent folders, but in the macOS 27.2.1 recording they opened no data files. Both are platform binaries, so the default allowlist can cover them by signing identity (#23).

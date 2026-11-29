@@ -155,7 +155,10 @@ func TestFixtureSemantics(t *testing.T) {
 			stop := find("SIGSTOP to sleeper", func(e event.Event) bool {
 				return e.Op == event.OpSignal && e.Signal == 17 && e.Target.Executable == sleeper
 			})
-			if stop.Target.SigningID != "com.apple.sleep" || stop.Target.PID == 0 {
+			// The sleeper's signing ID depends on how it was built (a copy of
+			// /bin/sleep on the CI images, compiled ad hoc elsewhere), so only
+			// its presence is checked.
+			if stop.Target.SigningID == "" || stop.Target.PID == 0 {
 				t.Errorf("signal target = %+v", stop.Target)
 			}
 			find("SIGCONT to sleeper", func(e event.Event) bool {
