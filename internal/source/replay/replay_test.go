@@ -266,3 +266,33 @@ func TestCloseReportsCloserError(t *testing.T) {
 		t.Fatalf("Close() = %v", err)
 	}
 }
+
+func TestKeepSkipsLinesWithoutCountingThem(t *testing.T) {
+	p := fixturePaths(t)[0]
+	var offered int
+	s, err := Open(context.Background(), p, Options{Keep: func(line []byte) bool {
+		offered++
+		return bytes.Contains(line, []byte("wallet.dat"))
+	}})
+	if err != nil {
+		t.Fatal(err)
+	}
+	got := drain(t, s, 10*time.Second)
+	if err := s.Close(); err != nil {
+		t.Fatal(err)
+	}
+	if offered != countLines(t, p) {
+		t.Errorf("Keep saw %d lines, fixture has %d", offered, countLines(t, p))
+	}
+	if len(got) == 0 || len(got) >= offered {
+		t.Fatalf("kept %d of %d lines", len(got), offered)
+	}
+	for i, e := range got {
+		if e.Seq != uint64(i+1) {
+			t.Errorf("Seq %d at %d: skipped lines must not leave gaps", e.Seq, i)
+		}
+	}
+	if h := s.Health(); h.Dropped != 0 || h.Delivered != uint64(len(got)) {
+		t.Errorf("Health() = %+v", h)
+	}
+}
