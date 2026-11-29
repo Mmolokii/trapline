@@ -21,7 +21,7 @@ When a process does:
 
 1. **Detect.** Apple's Endpoint Security subsystem reports the file operation, with the process's identity.
 2. **Identify.** Trapline records the PID, executable, code signature, team ID, parent and process ancestry, and exactly what was done to which decoy.
-3. **Freeze.** The process is suspended within milliseconds (measured numbers will be published in `docs/performance.md` once M1 and M4 land; none are claimed until then). It's alive, so you can inspect it, but it can't read anything else or send anything.
+3. **Freeze.** The process is suspended. It's alive, so you can inspect it, but it can't read anything else or send anything. How fast: eslogger delivers an event to Trapline in about 7 ms on a busy Mac but about 252 ms on an idle one (median, Apple M4, [measured](docs/performance.md#live-measurements-on-a-real-mac-m1-10)); the time to freeze on top of that is measured in M4.
 4. **Tell you.** A desktop alert with the full forensic record and three choices: resume, kill, or always allow.
 5. **Log.** Every detection and action goes to an append-only audit log you can query with `jq`.
 

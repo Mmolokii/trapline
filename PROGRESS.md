@@ -9,7 +9,7 @@ _Last updated: 2026-11-29_ · **Build mode** (no learner tasks)
 | Milestone | Status |
 |---|---|
 | M0 · Foundations | ✅ Done ([#2](https://github.com/Mmolokii/trapline/pull/2)) |
-| M1 · Event source | 🟡 In progress |
+| M1 · Event source | ✅ Done (#10 closes it) |
 | M2 · Bait engine | ⚪ Not started |
 | M3 · Detection | ⚪ Not started |
 | M4 · Response | ⚪ Not started |
@@ -44,7 +44,7 @@ _Last updated: 2026-11-29_ · **Build mode** (no learner tasks)
 - M1 starts with the spike in #3
 
 **Next**
-- M1: #10 (real-hardware measurements), the last M1 issue
+- M2 · Bait engine, starting with the SQLite ADR (#12) and the config package (#13)
 
 ## M1 status
 
@@ -64,7 +64,8 @@ _Last updated: 2026-11-29_ · **Build mode** (no learner tasks)
 - **#8** ([#60](https://github.com/Mmolokii/trapline/pull/60)): prefilter. The planned `bytes.Contains` loop cost more than decoding at 50 names; replaced by one pass over name fields with a hash lookup: 1.8–2.0 µs per line at any name count, pipeline 5.2× cheaper ([performance](docs/performance.md#prefilter-m1-8), [ADR 0011](docs/adr/0011-prefilter-single-pass-name-field-scan.md))
 - **#9** ([#61](https://github.com/Mmolokii/trapline/pull/61)): `trapline debug events`, verified live on the author's Mac (cat/bat, `cp -c`, append). The Full Disk Access hint names the app by walking parent processes, because sudo clears `$TERM_PROGRAM`
 - **#11** ([#62](https://github.com/Mmolokii/trapline/pull/62)): per-package coverage tiers (`tools/covercheck`, `coverage-tiers.json`): 90% for `detect`, `policy`, `respond`, `bait`; 80% elsewhere; untested packages fail unless exempted with a reason
-- **#54**: live tests against the real eslogger on the macOS 15 and 26 runners (`e2e.yml`, now required checks): the daemon's own opens and its children's are seen, and the source recovers after eslogger is killed. Proven able to fail: with `Setpgid` removed, all three fail. That proof also found a hang in shutdown when the process group can't be signalled, now fixed
+- **#54** ([#63](https://github.com/Mmolokii/trapline/pull/63)): live tests against the real eslogger on the macOS 15 and 26 runners (`e2e.yml`, now required checks): the daemon's own opens and its children's are seen, and the source recovers after eslogger is killed. Proven able to fail: with `Setpgid` removed, all three fail. That proof also found a hang in shutdown when the process group can't be signalled, now fixed
+- **#10**: measured on the author's Mac (Apple M4, macOS 27.2.1, SIP on) with the new `trapline debug measure`. Idle: 80–323 lines/s system-wide, Trapline 0.29% of a core with the prefilter, eslogger 1.4%. At 2,000 background opens/s (4,200 lines/s): Trapline 7.5% with the prefilter (14.9% without), **eslogger 40% of a core either way**. Delivery latency: **p50 252 ms idle, 6.8 ms busy**, because eslogger flushes on a ~250 ms timer when traffic is light. README and DESIGN now say so instead of "within milliseconds". Follow-ups: #65 (shorten the idle delay), #66 (live vs benchmark CPU gap) ([performance](docs/performance.md#live-measurements-on-a-real-mac-m1-10))
 
 ## Decisions pending (the author's)
 
