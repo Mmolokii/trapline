@@ -5,6 +5,7 @@ package eslogger
 import (
 	"context"
 	"errors"
+	"os/exec"
 	"strconv"
 	"strings"
 	"syscall"
@@ -110,5 +111,32 @@ func TestContextCancelStopsDuringBackoff(t *testing.T) {
 	}
 	if st := s.Health().State; st != source.StateStopped {
 		t.Errorf("state = %v", st)
+	}
+}
+
+// If eslogger ever ran without its own process group, signalling the group
+// fails; the direct signal must still stop it, or Close would hang (found by
+// the e2e proof in #54).
+func TestSignalGroupFallsBackToTheProcess(t *testing.T) {
+	cmd := exec.CommandContext(t.Context(), "/bin/sleep", "30") // deliberately in our own process group
+	must(t, cmd.Start())
+	done := make(chan error, 1)
+	go func() { done <- cmd.Wait() }()
+	must(t, terminate(cmd.Process))
+	select {
+	case <-done:
+	case <-time.After(2 * time.Second):
+		_ = cmd.Process.Kill()
+		t.Fatal("terminate didn't stop a process that has no group of its own")
+	}
+
+	cmd = exec.CommandContext(t.Context(), "/bin/sleep", "30")
+	must(t, cmd.Start())
+	go func() { done <- cmd.Wait() }()
+	must(t, kill(cmd.Process))
+	select {
+	case <-done:
+	case <-time.After(2 * time.Second):
+		t.Fatal("kill didn't stop a process that has no group of its own")
 	}
 }
