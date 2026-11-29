@@ -9,8 +9,10 @@
 #   - the recording user's short name      -> user
 #   - the host's names (short, local, computer name) -> host
 #   - <workdir>, a random temp directory   -> /private/tmp/trapline-fixture
-# Then checks the output contains none of the originals (case-insensitive)
-# and exits non-zero without writing <out> if any survive.
+# Each path is replaced in both its plain form and its JSON-escaped form
+# ("\/Users\/name"): eslogger escapes "/" in its output.
+# Then checks the output contains none of the originals in either form
+# (case-insensitive) and exits non-zero without writing <out> if any survive.
 set -euo pipefail
 
 if [[ $# -lt 2 || $# -gt 3 ]]; then
@@ -40,19 +42,33 @@ trap 'rm -f "$tmp"' EXIT
 # into the program text.
 WORKDIR="$workdir" HOME_DIR="$home" USER_NAME="$user" HOSTS="$(printf '%s\n' "${hosts[@]}")" \
   perl -pe '
-    BEGIN { @hosts = grep { length } split /\n/, $ENV{HOSTS}; }
-    if (length $ENV{WORKDIR}) { s/\Q$ENV{WORKDIR}\E/\/private\/tmp\/trapline-fixture/g; }
-    s/\Q$ENV{HOME_DIR}\E(?=\/|"|$)/\/Users\/user/g;
+    BEGIN {
+      @hosts = grep { length } split /\n/, $ENV{HOSTS};
+      sub esc { my $p = shift; $p =~ s{/}{\\/}g; return $p; }
+      ($work, $work_e) = ($ENV{WORKDIR}, esc($ENV{WORKDIR}));
+      ($home, $home_e) = ($ENV{HOME_DIR}, esc($ENV{HOME_DIR}));
+    }
+    if (length $work) {
+      s/\Q$work_e\E/\\\/private\\\/tmp\\\/trapline-fixture/g;
+      s/\Q$work\E/\/private\/tmp\/trapline-fixture/g;
+    }
+    s/\Q$home_e\E(?=\\\/|"|$)/\\\/Users\\\/user/g;
+    s/\Q$home\E(?=\/|"|$)/\/Users\/user/g;
     s/\b\Q$ENV{USER_NAME}\E\b/user/gi;
     for my $h (@hosts) { s/\b\Q$h\E\b/host/gi; }
   ' "$in" >"$tmp"
 
 leaks=0
-for needle in "$user" "$home" "${hosts[@]}" ${workdir:+"$workdir"}; do
-  if grep -qiwF -- "$needle" "$tmp"; then
-    echo "scrub failed: '$needle' still present" >&2
-    leaks=1
-  fi
+leak() { echo "scrub failed: '$1' still present" >&2; leaks=1; }
+# Names: whole words, so a host called "Mac" doesn't match "machine".
+for name in "$user" "${hosts[@]}"; do
+  if grep -qiwF -- "$name" "$tmp"; then leak "$name"; fi
+done
+# Paths: anywhere, in plain and JSON-escaped form.
+paths=("$home" "${home//\//\\/}")
+if [[ -n "$workdir" ]]; then paths+=("$(basename "$workdir")"); fi
+for p in "${paths[@]}"; do
+  if grep -qiF -- "$p" "$tmp"; then leak "$p"; fi
 done
 if [[ $leaks -ne 0 ]]; then exit 1; fi
 

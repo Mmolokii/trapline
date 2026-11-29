@@ -124,15 +124,21 @@ for _ in $(seq 1 20); do
   sleep 0.5
 done
 if sudo kill -0 "$eslogger_pid" 2>/dev/null; then
-  echo "eslogger ignored SIGINT for 10 s; killing it (its unflushed output is lost)" >&2
+  echo "eslogger ignored SIGINT for 10 s; trying SIGTERM" >&2
+  sudo kill -TERM "$eslogger_pid"
+  sleep 2
+fi
+if sudo kill -0 "$eslogger_pid" 2>/dev/null; then
+  echo "eslogger ignored SIGTERM; killing it (its unflushed output is lost)" >&2
   sudo kill -KILL "$eslogger_pid"
 fi
 wait "$sudo_pid" 2>/dev/null || [[ $? -ge 128 ]]  # stopped by signal: expected
 eslogger_pid=
 
-# 3. Only lines about the fixture directory.
+# 3. Only lines about the fixture directory. eslogger's JSON escapes "/" as
+#    "\/", so match the directory's unique name, which has no slashes.
 filtered="$work/filtered.jsonl"
-if ! grep -F "$work/" "$raw" >"$filtered"; then
+if ! grep -F "$(basename "$work")" "$raw" >"$filtered"; then
   echo "no events mention $work" >&2
   echo "raw recording: $(wc -l <"$raw" | tr -d ' ') lines, $(wc -c <"$raw" | tr -d ' ') bytes" >&2
   echo "eslogger stderr:" >&2
