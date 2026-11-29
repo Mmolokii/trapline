@@ -44,7 +44,7 @@ _Last updated: 2026-11-29_ · **Build mode** (no learner tasks)
 - M1 starts with the spike in #3
 
 **Next**
-- M1: #10 (real-hardware measurements), #11 (coverage tiers), #54 (live tests in CI)
+- M1: #10 (real-hardware measurements), #54 (live tests in CI)
 
 ## M1 status
 
@@ -62,7 +62,8 @@ _Last updated: 2026-11-29_ · **Build mode** (no learner tasks)
 - **#5** ([#58](https://github.com/Mmolokii/trapline/pull/58)): replay source
 - **#7** ([#59](https://github.com/Mmolokii/trapline/pull/59)): eslogger run and supervised as a child process (own process group, backoff to 30 s, stderr classified into health, SIGTERM then SIGKILL)
 - **#8** ([#60](https://github.com/Mmolokii/trapline/pull/60)): prefilter. The planned `bytes.Contains` loop cost more than decoding at 50 names; replaced by one pass over name fields with a hash lookup: 1.8–2.0 µs per line at any name count, pipeline 5.2× cheaper ([performance](docs/performance.md#prefilter-m1-8), [ADR 0011](docs/adr/0011-prefilter-single-pass-name-field-scan.md))
-- **#9**: `trapline debug events`, verified live on the author's Mac (cat/bat, `cp -c`, append). The Full Disk Access hint names the app by walking parent processes, because sudo clears `$TERM_PROGRAM`
+- **#9** ([#61](https://github.com/Mmolokii/trapline/pull/61)): `trapline debug events`, verified live on the author's Mac (cat/bat, `cp -c`, append). The Full Disk Access hint names the app by walking parent processes, because sudo clears `$TERM_PROGRAM`
+- **#11**: per-package coverage tiers (`tools/covercheck`, `coverage-tiers.json`): 90% for `detect`, `policy`, `respond`, `bait`; 80% elsewhere; untested packages fail unless exempted with a reason
 
 ## Decisions pending (the author's)
 

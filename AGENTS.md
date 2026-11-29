@@ -23,7 +23,7 @@ make ci
 | Task | Command |
 |---|---|
 | Build `bin/trapline` | `make build` |
-| Tests with race detector and coverage gate (80%) | `make test` |
+| Tests with race detector and per-package coverage tiers | `make test` |
 | Lint and format check (golangci-lint, pinned version) | `make lint` |
 | Fix formatting | `make fmt` |
 | `go.mod` tidy and verified | `make mod-check` |
@@ -48,6 +48,7 @@ Test files: `*_test.go` (unit, no OS side effects, run everywhere), `*_darwin_te
 | `internal/…` | Planned packages (event, source, detect, policy, respond, bait, audit, ipc, notify, config, daemon, platform/darwin): see [BUILD_PROMPT §4](docs/BUILD_PROMPT.md#4-project-structure) |
 | `testdata/eslogger/<macos>/` | Recorded, scrubbed eslogger output per macOS version (M1) |
 | `scripts/` | Pipeline scripts |
+| `tools/` | Development tools with their own tests (`covercheck`) |
 | `docs/adr/` | Decisions |
 
 ## Enforced by tooling
@@ -55,7 +56,7 @@ Test files: `*_test.go` (unit, no OS side effects, run everywhere), `*_darwin_te
 | Rule | Enforced by |
 |---|---|
 | gofumpt + goimports formatting; vet, staticcheck, gosec, revive, errorlint and more | `make lint` (`.golangci.yml`) |
-| 80% total coverage; race detector on | `make test` |
+| Per-package coverage minimums: 90% for `detect`, `policy`, `respond`, `bait`; 80% elsewhere; a package without tests fails unless exempted with a reason | `make test` (`tools/covercheck`, `coverage-tiers.json`) |
 | `event`, `source` (and future detection and policy packages) have no OS-specific code | `make portable` (`PORTABLE_PKGS` in the Makefile) |
 | `go.mod`/`go.sum` tidy and verified | `make mod-check` |
 | No known vulnerable code paths | `make vuln`, `security.yml` |
