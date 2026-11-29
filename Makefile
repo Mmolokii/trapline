@@ -38,6 +38,11 @@ test: ## Unit tests with the race detector and per-package coverage tiers (cover
 	go test -race -covermode=atomic -coverprofile=coverage.out ./...
 	go run ./tools/covercheck -profile coverage.out -config coverage-tiers.json
 
+.PHONY: e2e
+e2e: ## Live tests against the real eslogger (asks for sudo; needs Full Disk Access on a real Mac)
+	go test -c -tags e2e -o bin/eslogger-e2e.test ./internal/source/eslogger
+	sudo ./bin/eslogger-e2e.test -test.run '^TestE2E' -test.count=1 -test.v
+
 .PHONY: lint
 lint: ## golangci-lint (formatting, vet, staticcheck, gosec, ...)
 	@v=$$(golangci-lint version --short 2>/dev/null); \
