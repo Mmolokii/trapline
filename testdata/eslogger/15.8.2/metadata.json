@@ -1,0 +1,7 @@
+{
+  "macos": "15.8.2",
+  "build": "24H232",
+  "arch": "arm64",
+  "events": "open close rename unlink link clone copyfile exchangedata truncate signal proc_suspend_resume",
+  "recorded": "2026-11-29"
+}
