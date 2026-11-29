@@ -17,10 +17,21 @@ func sysProcAttr() *syscall.SysProcAttr {
 // terminate asks eslogger's whole process group to exit. eslogger ignores
 // SIGINT but honours SIGTERM and flushes its output (testdata/eslogger/README.md).
 func terminate(p *os.Process) error {
-	return syscall.Kill(-p.Pid, syscall.SIGTERM)
+	return signalGroup(p, syscall.SIGTERM)
 }
 
 // kill ends eslogger's process group unconditionally.
 func kill(p *os.Process) error {
-	return syscall.Kill(-p.Pid, syscall.SIGKILL)
+	return signalGroup(p, syscall.SIGKILL)
+}
+
+// signalGroup signals p's process group, and p itself if that fails. The
+// group exists only because eslogger is started with Setpgid; if it ever
+// isn't (the e2e proof in #54 ran exactly that case), signalling the group
+// fails with ESRCH and, without this fallback, Close would wait forever.
+func signalGroup(p *os.Process, sig syscall.Signal) error {
+	if err := syscall.Kill(-p.Pid, sig); err == nil {
+		return nil
+	}
+	return p.Signal(sig)
 }
