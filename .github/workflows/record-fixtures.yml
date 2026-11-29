@@ -8,9 +8,6 @@ name: Record eslogger fixtures
 
 on:
   workflow_dispatch:
-  push:
-    branches: ["feat/6-eslogger-decoder"] # removed before #6 merges
-    paths: ["scripts/record-fixtures.sh", "scripts/scrub-fixtures", ".github/workflows/record-fixtures.yml"]
 
 permissions:
   contents: read
