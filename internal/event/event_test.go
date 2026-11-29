@@ -156,3 +156,30 @@ func TestEventJSONRejectsInvalidOp(t *testing.T) {
 		t.Errorf("unmarshal unknown op: err = %v, want ErrInvalidOp", err)
 	}
 }
+
+func TestSuspendKind(t *testing.T) {
+	for k := SuspendUnknown; k <= SuspendShutdownSockets; k++ {
+		b, err := k.MarshalText()
+		if err != nil {
+			t.Fatalf("%d.MarshalText(): %v", k, err)
+		}
+		var back SuspendKind
+		if err := back.UnmarshalText(b); err != nil || back != k {
+			t.Errorf("UnmarshalText(%q) = %v, %v; want %v", b, back, err, k)
+		}
+	}
+	if SuspendSuspend.String() != "suspend" || SuspendResume.String() != "resume" {
+		t.Errorf("names: %q %q", SuspendSuspend, SuspendResume)
+	}
+	bad := SuspendKind(9)
+	if bad.String() != "suspend(9)" {
+		t.Errorf("String() = %q", bad.String())
+	}
+	if _, err := bad.MarshalText(); err == nil {
+		t.Error("MarshalText(9): want error")
+	}
+	var k SuspendKind
+	if err := k.UnmarshalText([]byte("thaw")); err == nil {
+		t.Error("UnmarshalText(thaw): want error")
+	}
+}

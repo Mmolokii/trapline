@@ -44,6 +44,48 @@ type Event struct {
 	Target *Process `json:"target,omitempty"`
 	// Signal is the signal number sent, for OpSignal.
 	Signal int `json:"signal,omitempty"`
+	// Suspend says what OpSuspendResume did to Target.
+	Suspend SuspendKind `json:"suspend,omitempty"`
+}
+
+// SuspendKind is what a proc_suspend_resume event did to its target.
+type SuspendKind uint8
+
+// Suspend kinds, matching es_proc_suspend_resume_type_t plus one.
+const (
+	SuspendUnknown         SuspendKind = iota
+	SuspendSuspend                     // pid_suspend: the target was frozen
+	SuspendResume                      // pid_resume: the target was unfrozen
+	SuspendShutdownSockets             // the target's sockets were shut down
+)
+
+var suspendNames = [...]string{"", "suspend", "resume", "shutdown_sockets"}
+
+// String returns the kind's name, or "" for SuspendUnknown.
+func (k SuspendKind) String() string {
+	if int(k) < len(suspendNames) {
+		return suspendNames[k]
+	}
+	return fmt.Sprintf("suspend(%d)", uint8(k))
+}
+
+// MarshalText encodes the kind as its name.
+func (k SuspendKind) MarshalText() ([]byte, error) {
+	if int(k) >= len(suspendNames) {
+		return nil, fmt.Errorf("invalid suspend kind %d", uint8(k))
+	}
+	return []byte(k.String()), nil
+}
+
+// UnmarshalText decodes a kind name.
+func (k *SuspendKind) UnmarshalText(b []byte) error {
+	for i, n := range suspendNames {
+		if n == string(b) {
+			*k = SuspendKind(i)
+			return nil
+		}
+	}
+	return fmt.Errorf("invalid suspend kind %q", b)
 }
 
 // File identifies a file at the time of the event.
