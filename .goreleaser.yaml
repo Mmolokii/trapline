@@ -1,0 +1,75 @@
+# GoReleaser config. Releases run from .github/workflows/release.yml on a
+# v* tag. `make release-check` validates this file and builds a snapshot.
+#
+# Signing and notarization are added in M7, once an Apple Developer ID
+# exists (docs/BUILD_PROMPT.md, project settings). Until then release
+# binaries are unsigned and Gatekeeper will warn; the README says so.
+version: 2
+
+project_name: trapline
+
+before:
+  hooks:
+    - go mod verify
+
+builds:
+  - id: trapline
+    main: ./cmd/trapline
+    binary: trapline
+    goos: [darwin]
+    goarch: [arm64, amd64]
+    env:
+      # cgo is needed from M4 on (pid_suspend). Builds run on macOS, where
+      # clang targets both architectures.
+      - CGO_ENABLED=1
+    flags: [-trimpath]
+    ldflags:
+      - -s -w
+      - -X github.com/Mmolokii/trapline/internal/version.Version={{ .Tag }}
+      - -X github.com/Mmolokii/trapline/internal/version.Commit={{ .ShortCommit }}
+      - -X github.com/Mmolokii/trapline/internal/version.Date={{ .CommitDate }}
+    mod_timestamp: "{{ .CommitTimestamp }}"
+
+universal_binaries:
+  - id: trapline
+    replace: true
+
+archives:
+  - id: trapline
+    formats: [tar.gz]
+    name_template: "{{ .ProjectName }}_{{ .Version }}_darwin_universal"
+    files:
+      - LICENSE
+      - README.md
+
+checksum:
+  name_template: checksums.txt
+  algorithm: sha256
+
+snapshot:
+  version_template: "{{ incpatch .Version }}-next"
+
+changelog:
+  use: github
+  groups:
+    - title: Features
+      regexp: '^.*?feat(\(.+\))??!?:.+$'
+      order: 0
+    - title: Fixes
+      regexp: '^.*?fix(\(.+\))??!?:.+$'
+      order: 1
+    - title: Other
+      order: 999
+  filters:
+    exclude:
+      - "^docs"
+      - "^test"
+      - "^chore"
+      - "^ci"
+
+release:
+  github:
+    owner: Mmolokii
+    name: trapline
+  draft: true
+  prerelease: auto
