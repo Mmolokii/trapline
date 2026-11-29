@@ -40,9 +40,11 @@ section "1. direct, same process group"
 sudo "$bin" -mode direct -new-pgid=false -out "$OUT_DIR/direct-same-pgid.json"; echo "exit: $?"
 section "1. direct, new process group"
 sudo "$bin" -mode direct -new-pgid=true -out "$OUT_DIR/direct-new-pgid.json"; echo "exit: $?"
+section "1. direct, under a pty (line-buffered stdout?)"
+sudo "$bin" -mode direct-pty -pty -out "$OUT_DIR/direct-pty.json"; echo "exit: $?"
 
 run_launchd() {
-  local name=$1 report="/private/tmp/spike-$1.json"
+  local name=$1 report="/private/tmp/spike-$1.json" extra=${2:-}
   sudo rm -f "$report"
   sudo tee "$plist" >/dev/null <<EOF
 <?xml version="1.0" encoding="UTF-8"?>
@@ -51,7 +53,7 @@ run_launchd() {
   <key>Label</key><string>$label</string>
   <key>ProgramArguments</key><array>
     <string>$bin</string><string>-mode</string><string>$name</string>
-    <string>-out</string><string>$report</string>
+    <string>-out</string><string>$report</string>$extra
   </array>
   <key>RunAtLoad</key><true/>
   <key>StandardErrorPath</key><string>/private/tmp/spike-$name.stderr</string>
@@ -66,6 +68,8 @@ EOF
 
 section "2. launchd daemon"
 run_launchd launchd
+section "2. launchd daemon, under a pty"
+run_launchd launchd-pty "<string>-pty</string>"
 
 if grep -q '"eslogger_started": true' "$OUT_DIR/launchd.json" 2>/dev/null; then
   echo "launchd run saw eslogger start; skipping the FDA grant experiment"

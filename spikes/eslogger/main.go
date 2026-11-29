@@ -42,6 +42,7 @@ type sighting struct {
 type report struct {
 	Mode          string     `json:"mode"`
 	NewPGID       bool       `json:"new_process_group"`
+	PTY           bool       `json:"via_pty"`
 	UID           int        `json:"uid"`
 	PPID          int        `json:"ppid"`
 	Started       bool       `json:"eslogger_started"`
@@ -87,9 +88,10 @@ func main() {
 	newPGID := flag.Bool("new-pgid", true, "start eslogger in its own process group")
 	dir := flag.String("dir", "/private/tmp/trapline-spike", "probe directory")
 	rounds := flag.Int("rounds", 20, "probe rounds (each opens self and child probes)")
+	pty := flag.Bool("pty", false, "run eslogger under a pseudo-terminal (via script(1)) so stdout is line-buffered")
 	flag.Parse()
 
-	r := run(*mode, *newPGID, *dir, *rounds)
+	r := run(*mode, *newPGID, *pty, *dir, *rounds)
 	b, _ := json.MarshalIndent(r, "", "  ")
 	if *out == "" {
 		fmt.Println(string(b))
@@ -101,8 +103,8 @@ func main() {
 	}
 }
 
-func run(mode string, newPGID bool, dir string, rounds int) report {
-	r := report{Mode: mode, NewPGID: newPGID, UID: os.Getuid(), PPID: os.Getppid(), ProbeRounds: rounds}
+func run(mode string, newPGID, pty bool, dir string, rounds int) report {
+	r := report{Mode: mode, NewPGID: newPGID, PTY: pty, UID: os.Getuid(), PPID: os.Getppid(), ProbeRounds: rounds}
 
 	if err := os.MkdirAll(dir, 0o755); err != nil {
 		r.ExitError = "mkdir: " + err.Error()
@@ -120,6 +122,11 @@ func run(mode string, newPGID bool, dir string, rounds int) report {
 	ctx, cancel := context.WithCancel(context.Background())
 	defer cancel()
 	cmd := exec.CommandContext(ctx, "/usr/bin/eslogger", "open")
+	if pty {
+		// script(1) gives eslogger a terminal as stdout, and runs it in a new
+		// session (so a new process group regardless of -new-pgid).
+		cmd = exec.CommandContext(ctx, "/usr/bin/script", "-q", "/dev/null", "/usr/bin/eslogger", "open")
+	}
 	cmd.SysProcAttr = &syscall.SysProcAttr{Setpgid: newPGID}
 	var stderr bytes.Buffer
 	cmd.Stderr = &stderr
