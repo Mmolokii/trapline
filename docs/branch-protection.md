@@ -2,7 +2,19 @@
 
 Repository settings can't be committed, so this file and [`branch-protection.ruleset.json`](branch-protection.ruleset.json) are their source of truth. Any change to the settings updates both files in the same PR, with the API output showing it.
 
-`main` is protected by one repository ruleset named `main`. Classic branch protection stays off, so there's a single source of truth.
+`main` is protected by one repository ruleset named `main` (id 28333604). Classic branch protection stays off, so there's a single source of truth.
+
+## Current settings (verified 2026-11-29)
+
+```
+$ gh api repos/Mmolokii/trapline/rulesets/28333604 --jq '...'
+{"bypass_actors":[],"enforcement":"active","id":28333604,"name":"main","rules":[{"type":"deletion"},{"type":"non_fast_forward"},{"type":"required_linear_history"},{"approvals":0,"merge_methods":["squash"],"thread_resolution":true,"type":"pull_request"},{"checks":["Lint, test, build (macos-15)","Lint, test, build (macos-26)","Conventional title and linked issue","Analyze (go)","Analyze (actions)","Dependency review","Workflow security (zizmor)"],"strict":true,"type":"required_status_checks"}]}
+
+$ gh api repos/Mmolokii/trapline --jq '{squash: .allow_squash_merge, merge: .allow_merge_commit, rebase: .allow_rebase_merge, delete_branch: .delete_branch_on_merge}'
+{"delete_branch":true,"merge":false,"rebase":false,"squash":true}
+```
+
+Code security: secret scanning and push protection on (GitHub default for public repos), Dependabot alerts on (needed by the `Dependency review` check), private vulnerability reporting on (`SECURITY.md` relies on it).
 
 ## Rules and why
 

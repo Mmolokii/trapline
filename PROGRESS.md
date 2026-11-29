@@ -38,9 +38,12 @@ _Last updated: 2026-11-29_ · **Build mode** (no learner tasks)
 - `pid_suspend` and `pid_resume` link from Go via cgo; both return -1 when unprivileged, as expected. Behaviour as root is verified in M4.
 - `eslogger` is present on the author's machine (macOS 27.2.1, Apple silicon) and its man page confirms the constraints in ADR 0002 (not an API; Full Disk Access for the responsible process; suppresses its own process group).
 
+- Plan reviewed before M1: amendments §0.6–§0.16 in `docs/BUILD_PROMPT.md` (dynamic prefilter needles for hard links and copies, learning mode that still freezes untrusted code, freeze scope including untrusted ancestors, coverage tiers, FDA loss on unsigned upgrades, and two spikes for M1)
+- Branch protection: ruleset `main` with 7 required checks, squash only, no bypass ([docs/branch-protection.md](docs/branch-protection.md)); Dependabot alerts and private vulnerability reporting on
+- Milestones M0–M8 and their issues created on GitHub
+
 **Next**
-- Apply branch protection once CI has run (required check names exist)
-- M1: event types and the eslogger source, with recorded fixtures
+- M1: start with the spike on eslogger under launchd and on GitHub's runners
 
 ## Decisions pending (the author's)
 
