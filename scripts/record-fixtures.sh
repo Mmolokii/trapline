@@ -55,6 +55,17 @@ eslogger_pid=$(cat "$pidfile" 2>/dev/null)
 if [[ -z "$eslogger_pid" ]] || ! sudo kill -0 "$eslogger_pid" 2>/dev/null; then
   echo "eslogger exited early:" >&2
   cat "$work/eslogger.stderr" >&2
+  if grep -q NOT_PERMITTED "$work/eslogger.stderr"; then
+    cat >&2 <<EOF
+
+macOS checks the app you're running this from, not sudo or root (ADR 0010).
+Give Full Disk Access to your terminal app${TERM_PROGRAM:+ (it reports itself as "$TERM_PROGRAM")}:
+  System Settings > Privacy & Security > Full Disk Access > turn it on, or "+" to add it.
+Then quit and reopen the terminal app, and run this script again. You can turn
+the switch off again afterwards.
+EOF
+    open "x-apple.systempreferences:com.apple.preference.security?Privacy_AllFiles"
+  fi
   exit 1
 fi
 
