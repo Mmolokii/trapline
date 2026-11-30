@@ -1,0 +1,164 @@
+package bait
+
+import (
+	"github.com/Mmolokii/trapline/internal/config"
+)
+
+// Severity is a category's default response in enforcing mode.
+type Severity string
+
+const (
+	// SeverityAlert reports the access but freezes nothing.
+	SeverityAlert Severity = "alert"
+	// SeverityFreeze freezes the process (and its untrusted ancestors).
+	SeverityFreeze Severity = "freeze"
+)
+
+// Pick says how many of a category's decoys are planted.
+type Pick int
+
+const (
+	// PickAll plants every decoy whose placement the safety rules allow.
+	PickAll Pick = iota
+	// PickOne plants one decoy, chosen at random from those allowed, so
+	// installs don't all imitate the same app.
+	PickOne
+)
+
+// App is an application a decoy imitates. App decoys are planted only when
+// the app isn't installed (ADR 0007, rule 3); installed-app detection (#18)
+// checks every field.
+type App struct {
+	// Name is the app's display name.
+	Name string
+	// Bundles are the .app names to look for in /Applications and
+	// ~/Applications.
+	Bundles []string
+	// BundleIDs are looked up in Launch Services. Empty when unverified:
+	// detection then relies on Bundles and the data directory.
+	BundleIDs []string
+}
+
+// Decoy is one imitated thing: a wallet, a browser profile, a key.
+type Decoy struct {
+	// Name identifies the decoy in the manifest and the CLI.
+	Name string
+	// App is set for decoys of an application's data; nil for credential
+	// files no app owns.
+	App *App
+	// Roots are candidate directories, relative to the user's home. The
+	// planner uses the first one the safety rules allow. For an App decoy
+	// the root is the app's data directory and must not exist.
+	Roots []string
+	// RootMustExist means the planner may only plant inside an existing
+	// root and never creates it (e.g. ~/Developer, which Finder gives a
+	// special icon).
+	RootMustExist bool
+	// Generate produces the files. Nil until the decoy's issue lands; the
+	// planner skips a decoy without one.
+	Generate Generator
+}
+
+// Category is a family of decoys with a shared severity.
+type Category struct {
+	Name     config.Category
+	Summary  string
+	Severity Severity
+	Pick     Pick
+	Decoys   []Decoy
+}
+
+// Catalog returns the MVP catalog (M2), in config.Categories() order.
+//
+// Data directories and bundle IDs come from Homebrew's cask definitions
+// (their zap stanzas and preference-file names), checked 2026-11-30.
+// Exodus has no cask, so its bundle ID is left empty until #18 confirms it on
+// a real install. Directory and file modes are set by each generator's issue
+// (#15, #16, #17) from what the real app creates.
+func Catalog() []Category {
+	return []Category{
+		{
+			Name:     config.CategoryWallet,
+			Summary:  "crypto wallets for apps that aren't installed",
+			Severity: SeverityFreeze,
+			Pick:     PickAll,
+			Decoys: []Decoy{
+				{
+					Name:  "exodus",
+					App:   &App{Name: "Exodus", Bundles: []string{"Exodus.app"}},
+					Roots: []string{"Library/Application Support/Exodus"},
+				},
+				{
+					Name: "electrum",
+					App: &App{
+						Name: "Electrum", Bundles: []string{"Electrum.app"},
+						// Preference files in the cask's zap stanza.
+						BundleIDs: []string{"Electrum", "org.org.pythonmac.unspecified.Electrum"},
+					},
+					Roots: []string{".electrum"},
+				},
+			},
+		},
+		{
+			Name:     config.CategoryBrowser,
+			Summary:  "a Chromium-family browser profile for a browser that isn't installed",
+			Severity: SeverityFreeze,
+			Pick:     PickOne,
+			Decoys: []Decoy{
+				{
+					Name:  "brave",
+					App:   &App{Name: "Brave Browser", Bundles: []string{"Brave Browser.app"}, BundleIDs: []string{"com.brave.Browser"}},
+					Roots: []string{"Library/Application Support/BraveSoftware/Brave-Browser"},
+				},
+				{
+					Name:  "vivaldi",
+					App:   &App{Name: "Vivaldi", Bundles: []string{"Vivaldi.app"}, BundleIDs: []string{"com.vivaldi.Vivaldi"}},
+					Roots: []string{"Library/Application Support/Vivaldi"},
+				},
+				{
+					Name:  "opera",
+					App:   &App{Name: "Opera", Bundles: []string{"Opera.app"}, BundleIDs: []string{"com.operasoftware.Opera"}},
+					Roots: []string{"Library/Application Support/com.operasoftware.Opera"},
+				},
+				{
+					Name:  "edge",
+					App:   &App{Name: "Microsoft Edge", Bundles: []string{"Microsoft Edge.app"}, BundleIDs: []string{"com.microsoft.edgemac"}},
+					Roots: []string{"Library/Application Support/Microsoft Edge"},
+				},
+				{
+					Name:  "chromium",
+					App:   &App{Name: "Chromium", Bundles: []string{"Chromium.app"}, BundleIDs: []string{"org.chromium.Chromium"}},
+					Roots: []string{"Library/Application Support/Chromium"},
+				},
+			},
+		},
+		{
+			Name:     config.CategoryAWS,
+			Summary:  "an AWS credentials backup beside ~/.aws/credentials, never that file",
+			Severity: SeverityFreeze,
+			Pick:     PickAll,
+			Decoys:   []Decoy{{Name: "aws-credentials", Roots: []string{".aws"}}},
+		},
+		{
+			Name:     config.CategorySSH,
+			Summary:  "an SSH private key with a name ssh never offers automatically",
+			Severity: SeverityFreeze,
+			Pick:     PickAll,
+			Decoys:   []Decoy{{Name: "ssh-key", Roots: []string{".ssh"}}},
+		},
+		{
+			Name:    config.CategoryEnv,
+			Summary: ".env files in a plausible project folder",
+			// Alert, not freeze: developers search their own project folders
+			// with tools like ripgrep, which Homebrew ships ad-hoc signed, so
+			// learning mode would otherwise freeze an ordinary `rg` run.
+			Severity: SeverityAlert,
+			Pick:     PickOne,
+			Decoys: []Decoy{{
+				Name:          "dotenv",
+				Roots:         []string{"Developer", "Projects", "code", "src"},
+				RootMustExist: true,
+			}},
+		},
+	}
+}
