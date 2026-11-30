@@ -20,6 +20,11 @@
       "pattern": "internal/bait/...",
       "min": 90,
       "why": "writes into the user's home directory as root; the safety rules live here (ADR 0007)"
+    },
+    {
+      "pattern": "internal/config/...",
+      "min": 90,
+      "why": "the root daemon trusts it to choose the mode and which baits to plant; refusing an unsafe file lives here"
     }
   ],
   "exempt": {

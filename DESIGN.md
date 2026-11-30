@@ -40,6 +40,7 @@ _Version 1, written in M0 (2026-11-29). Sections marked **(planned)** describe c
 | Audit log | `internal/audit` | JSONL, `fsync` per record, size-rotated ([ADR 0006](docs/adr/0006-yaml-config-json-state-jsonl-audit.md)). |
 | IPC | `internal/ipc` | Unix socket, `getpeereid` checks, versioned JSON requests with a size limit ([ADR 0004](docs/adr/0004-privilege-separation.md)). |
 | Bait engine | `internal/bait` | Catalog of categories; generator per category; planner applies the safety rules ([ADR 0007](docs/adr/0007-bait-safety-rules.md)); manifest records every file and directory created. |
+| Config | `internal/config` (built in #13) | YAML at `/Library/Application Support/Trapline/config.yaml`, decoded over the defaults. Unknown or duplicate keys and multiple documents are errors; every value is validated. The file is refused unless it and its directory are root-owned and not writable by group or others (threat model T15). Keys: [docs/configuration.md](docs/configuration.md). |
 | Agent | `internal/notify`, `trapline agent` | Subscribes to incidents over IPC and shows them. MVP: `osascript`; v1.0: Swift helper (reserved ADR 0008). |
 
 ## 3. The life of a detection (planned)

@@ -73,6 +73,7 @@ _Last updated: 2026-11-30_ · **Build mode** (no learner tasks)
 
 **Done**
 - **#12**: [ADR 0012](docs/adr/0012-write-browser-decoy-databases-with-mattn-go-sqlite3.md): browser-decoy databases are written with `mattn/go-sqlite3`. Measured on the author's Mac: +1.7 MB binary and +11 s cold build, against modernc's +4.0 MB and five modules. macOS's `/usr/bin/sqlite3` was ruled out because it reserves 12 bytes per page, which marks a file as not written by a browser. The dependency lands with #16
+- **#13**: `internal/config`: strict YAML (`go.yaml.in/yaml/v3`): unknown keys, duplicate keys and extra documents are errors, and every key is defaulted and validated. The root daemon refuses a config that isn't a root-owned regular file in a root-owned directory, writable only by root (threat model T15). [docs/configuration.md](docs/configuration.md) lists every key, and a test fails if a key is undocumented or the example stops matching the defaults. Held to the 90% coverage tier (95.2%)
 
 ## Decisions pending (the author's)
 
