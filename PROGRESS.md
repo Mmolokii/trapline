@@ -1,6 +1,6 @@
 # Progress
 
-_Last updated: 2026-11-29_ · **Build mode** (no learner tasks)
+_Last updated: 2026-11-30_ · **Build mode** (no learner tasks)
 
 > Narrative status. The [Trapline board](https://github.com/users/Mmolokii/projects/6) and its issues are the system of record for individual pieces of work. The plan is [docs/BUILD_PROMPT.md](docs/BUILD_PROMPT.md).
 
@@ -10,7 +10,7 @@ _Last updated: 2026-11-29_ · **Build mode** (no learner tasks)
 |---|---|
 | M0 · Foundations | ✅ Done ([#2](https://github.com/Mmolokii/trapline/pull/2)) |
 | M1 · Event source | ✅ Done (#10 closes it) |
-| M2 · Bait engine | ⚪ Not started |
+| M2 · Bait engine | 🟡 In progress |
 | M3 · Detection | ⚪ Not started |
 | M4 · Response | ⚪ Not started |
 | M5 · Daemon, IPC and CLI | ⚪ Not started |
@@ -66,6 +66,13 @@ _Last updated: 2026-11-29_ · **Build mode** (no learner tasks)
 - **#11** ([#62](https://github.com/Mmolokii/trapline/pull/62)): per-package coverage tiers (`tools/covercheck`, `coverage-tiers.json`): 90% for `detect`, `policy`, `respond`, `bait`; 80% elsewhere; untested packages fail unless exempted with a reason
 - **#54** ([#63](https://github.com/Mmolokii/trapline/pull/63)): live tests against the real eslogger on the macOS 15 and 26 runners (`e2e.yml`, now required checks): the daemon's own opens and its children's are seen, and the source recovers after eslogger is killed. Proven able to fail: with `Setpgid` removed, all three fail. That proof also found a hang in shutdown when the process group can't be signalled, now fixed
 - **#10**: measured on the author's Mac (Apple M4, macOS 27.2.1, SIP on) with the new `trapline debug measure`. Idle: 80–323 lines/s system-wide, Trapline 0.29% of a core with the prefilter, eslogger 1.4%. At 2,000 background opens/s (4,200 lines/s): Trapline 7.5% with the prefilter (14.9% without), **eslogger 40% of a core either way**. Delivery latency: **p50 252 ms idle, 6.8 ms busy**, because eslogger flushes on a ~250 ms timer when traffic is light. README and DESIGN now say so instead of "within milliseconds". Follow-ups: #65 (shorten the idle delay), #66 (live vs benchmark CPU gap) ([performance](docs/performance.md#live-measurements-on-a-real-mac-m1-10))
+
+## M2 status
+
+**Plan:** one PR per issue, in order: #12 SQLite ADR, #13 config, #14 catalog and generator contract, #18 installed-app detection, #19 planner and safe writer, #20 manifest and `baits` commands (now also `--dry-run`, a post-plant self-check and a residue check after `remove`), #17 AWS/SSH/.env, #15 wallets, #16 Chromium profile, then the real-Mac plant/remove run that closes M2.
+
+**Done**
+- **#12**: [ADR 0012](docs/adr/0012-write-browser-decoy-databases-with-mattn-go-sqlite3.md): browser-decoy databases are written with `mattn/go-sqlite3`. Measured on the author's Mac: +1.7 MB binary and +11 s cold build, against modernc's +4.0 MB and five modules. macOS's `/usr/bin/sqlite3` was ruled out because it reserves 12 bytes per page, which marks a file as not written by a browser. The dependency lands with #16
 
 ## Decisions pending (the author's)
 
