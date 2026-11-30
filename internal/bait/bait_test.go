@@ -43,6 +43,9 @@ func TestCatalogMetadata(t *testing.T) {
 			if strings.Contains(strings.ToLower(d.Name), "trapline") {
 				t.Errorf("%s: decoy name contains the project name", d.Name)
 			}
+			if d.DirMode&^0o777 != 0 || (d.DirMode != 0 && d.DirMode&0o700 != 0o700) || d.DirMode&0o022 != 0 {
+				t.Errorf("%s: dir mode %v must be owner-rwx and not group- or world-writable", d.Name, d.DirMode)
+			}
 			if len(d.Roots) == 0 {
 				t.Errorf("%s: no roots", d.Name)
 			}
