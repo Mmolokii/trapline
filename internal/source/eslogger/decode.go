@@ -434,17 +434,29 @@ func (d *decoder) event(e *event.Event, raw json.RawMessage) {
 		if !d.unmarshal(f, raw, &v) {
 			return
 		}
-		switch {
-		case v.Type == nil:
+		if v.Type == nil {
 			d.fail(f+".type", ErrMissingField)
-		case *v.Type < 0 || *v.Type > 2:
-			d.fail(f+".type", ErrMalformed)
-		default:
-			// es_proc_suspend_resume_type_t: 0 suspend, 1 resume,
-			// 2 shutdown sockets. event.SuspendKind is the same plus one.
-			e.Suspend = event.SuspendKind(*v.Type + 1)
+		} else {
+			e.Suspend = suspendKind(*v.Type)
 		}
 		t := d.process(f+".target", v.Target)
 		e.Target = &t
+	}
+}
+
+// suspendKind maps es_proc_suspend_resume_type_t (ESTypes.h: 0 suspend,
+// 1 resume, 3 shutdown sockets; there is no 2). Any other value is
+// SuspendUnknown, and the event is still delivered: a value added by a future
+// macOS must not drop the event that tamper detection relies on (#70).
+func suspendKind(t int) event.SuspendKind {
+	switch t {
+	case 0:
+		return event.SuspendSuspend
+	case 1:
+		return event.SuspendResume
+	case 3:
+		return event.SuspendShutdownSockets
+	default:
+		return event.SuspendUnknown
 	}
 }
