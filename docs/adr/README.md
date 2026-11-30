@@ -24,5 +24,6 @@ Numbers are assigned in order. Before taking a number, check the reserved list. 
 | [0005](0005-allowlist-by-code-signing-identity.md) | Allowlist by code-signing identity, never by path | Accepted |
 | [0006](0006-yaml-config-json-state-jsonl-audit.md) | YAML for config, JSON for state, JSON Lines for the audit log | Accepted |
 | [0007](0007-bait-safety-rules.md) | Bait safety rules: never overwrite, never auto-read paths, never inside installed apps | Accepted |
-| [0011](0011-prefilter-single-pass-name-field-scan.md) | Prefilter: one pass over name fields and a hash lookup, case-folded | Accepted |
 | [0010](0010-eslogger-process-group-and-ci-runners.md) | eslogger in its own process group, FDA on `trapline` only, live tests on runners; delivery is batched (≤ ~250 ms) | Accepted |
+| [0011](0011-prefilter-single-pass-name-field-scan.md) | Prefilter: one pass over name fields and a hash lookup, case-folded | Accepted |
+| [0012](0012-write-browser-decoy-databases-with-mattn-go-sqlite3.md) | Write browser-decoy SQLite databases with `mattn/go-sqlite3` (cgo) | Accepted |
