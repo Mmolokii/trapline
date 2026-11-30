@@ -51,7 +51,9 @@ type Event struct {
 // SuspendKind is what a proc_suspend_resume event did to its target.
 type SuspendKind uint8
 
-// Suspend kinds, matching es_proc_suspend_resume_type_t plus one.
+// Suspend kinds. These are Trapline's own values, not Endpoint Security's
+// es_proc_suspend_resume_type_t (sources map between them); SuspendUnknown
+// covers a kind the source didn't recognise.
 const (
 	SuspendUnknown         SuspendKind = iota
 	SuspendSuspend                     // pid_suspend: the target was frozen

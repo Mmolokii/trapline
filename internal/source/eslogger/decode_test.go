@@ -433,16 +433,19 @@ func TestCopyfileSynthetic(t *testing.T) {
 func TestSuspendTypes(t *testing.T) {
 	m := firstLine(t, "proc_suspend_resume")
 	s := m["event"].(map[string]any)["proc_suspend_resume"].(map[string]any)
-	for typ, want := range map[int]event.SuspendKind{0: event.SuspendSuspend, 1: event.SuspendResume, 2: event.SuspendShutdownSockets} {
+	// es_proc_suspend_resume_type_t in ESTypes.h: 0 suspend, 1 resume,
+	// 3 shutdown sockets (there is no 2). Values outside the enum decode as
+	// SuspendUnknown and are still delivered, so a future macOS can't blind
+	// tamper detection (#70).
+	for typ, want := range map[int]event.SuspendKind{
+		0: event.SuspendSuspend, 1: event.SuspendResume, 3: event.SuspendShutdownSockets,
+		2: event.SuspendUnknown, 4: event.SuspendUnknown, -1: event.SuspendUnknown,
+	} {
 		s["type"] = typ
 		e, err := Decode(encode(t, m))
-		if err != nil || e.Suspend != want {
-			t.Errorf("type %d: %v, %v", typ, e.Suspend, err)
+		if err != nil || e.Suspend != want || e.Target == nil {
+			t.Errorf("type %d: kind %v, err %v", typ, e.Suspend, err)
 		}
-	}
-	s["type"] = 3
-	if _, err := Decode(encode(t, m)); !errors.Is(err, ErrMalformed) {
-		t.Errorf("type 3: err = %v", err)
 	}
 }
 
