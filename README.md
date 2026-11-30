@@ -69,6 +69,7 @@ A root LaunchDaemon runs the pipeline (event source → matcher → enricher →
 | Document | What's in it |
 |---|---|
 | [DESIGN.md](DESIGN.md) | Components, the life of a detection, data formats, failure modes |
+| [docs/configuration.md](docs/configuration.md) | Every configuration key, its default and allowed values |
 | [docs/threat-model.md](docs/threat-model.md) | What Trapline defends against, and what it doesn't |
 | [docs/adr/](docs/adr/) | Architecture decision records |
 | [docs/BUILD_PROMPT.md](docs/BUILD_PROMPT.md) | The full plan: features, milestones, challenges |
