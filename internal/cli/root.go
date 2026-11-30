@@ -28,5 +28,6 @@ See https://github.com/Mmolokii/trapline/blob/main/PROGRESS.md`,
 	root.SetErr(errOut)
 	root.AddCommand(newVersionCommand())
 	root.AddCommand(newDebugCommand(liveDebugDeps()))
+	root.AddCommand(newBaitsCommand(liveBaitsDeps()))
 	return root
 }

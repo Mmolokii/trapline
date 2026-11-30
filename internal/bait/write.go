@@ -81,3 +81,48 @@ type RemoveResult struct {
 	Outcome Outcome
 	Err     error
 }
+
+// State is what Check found for one entry.
+type State int
+
+const (
+	// Intact means the entry is there, unchanged (same inode; same content
+	// for a file).
+	Intact State = iota
+	// Modified means the file is the one planted (same inode) but its
+	// content changed.
+	Modified
+	// Absent means nothing is there.
+	Absent
+	// Replaced means something else is there now (another inode, a symlink,
+	// another type, or a parent directory that isn't ours any more).
+	Replaced
+	// Unchecked means an error stopped the check.
+	Unchecked
+)
+
+func (s State) String() string {
+	switch s {
+	case Intact:
+		return "intact"
+	case Modified:
+		return "modified"
+	case Absent:
+		return "missing"
+	case Replaced:
+		return "replaced"
+	default:
+		return "unchecked"
+	}
+}
+
+// Ours reports whether the entry Trapline created is still on disk, so a
+// residue check after remove counts it.
+func (s State) Ours() bool { return s == Intact || s == Modified }
+
+// CheckResult is the state of one entry.
+type CheckResult struct {
+	Entry Entry
+	State State
+	Err   error
+}

@@ -7,6 +7,8 @@ import (
 	"encoding/hex"
 	"errors"
 	"fmt"
+	"io"
+	"os"
 	"path"
 	"path/filepath"
 	"time"
@@ -331,4 +333,74 @@ func splitPath(p string) []string {
 		p = path.Dir(p)
 	}
 	return parts
+}
+
+// Check reports the state of each entry without changing anything. Like
+// Remove, it never follows a symlink.
+func (w Writer) Check(entries []Entry) []CheckResult {
+	results := make([]CheckResult, len(entries))
+	home, err := w.openHome()
+	if err != nil {
+		for i, e := range entries {
+			results[i] = CheckResult{Entry: e, State: Unchecked, Err: err}
+		}
+		return results
+	}
+	defer func() { _ = unix.Close(home) }()
+	for i, e := range entries {
+		st, err := checkOne(home, e)
+		results[i] = CheckResult{Entry: e, State: st, Err: err}
+	}
+	return results
+}
+
+func checkOne(home int, e Entry) (State, error) {
+	if !cleanRel(e.Path) {
+		return Unchecked, fmt.Errorf("entry path %q is not inside the home directory", e.Path)
+	}
+	pfd, outcome, err := openParent(home, e.Path)
+	if pfd < 0 {
+		switch outcome {
+		case Missing:
+			return Absent, nil
+		case Changed:
+			return Replaced, nil
+		default:
+			return Unchecked, err
+		}
+	}
+	defer func() {
+		if pfd != home {
+			_ = unix.Close(pfd)
+		}
+	}()
+	name := path.Base(e.Path)
+	var st unix.Stat_t
+	if err := unix.Fstatat(pfd, name, &st, unix.AT_SYMLINK_NOFOLLOW); err != nil {
+		if errors.Is(err, unix.ENOENT) {
+			return Absent, nil
+		}
+		return Unchecked, fmt.Errorf("~/%s: %w", e.Path, err)
+	}
+	isDir := st.Mode&unix.S_IFMT == unix.S_IFDIR
+	if st.Ino != e.Inode || devOf(&st) != e.Dev || isDir != e.Dir {
+		return Replaced, nil
+	}
+	if e.Dir {
+		return Intact, nil
+	}
+	fd, err := unix.Openat(pfd, name, unix.O_RDONLY|unix.O_NOFOLLOW|unix.O_CLOEXEC|unix.O_NONBLOCK, 0)
+	if err != nil {
+		return Unchecked, fmt.Errorf("opening ~/%s: %w", e.Path, err)
+	}
+	f := os.NewFile(uintptr(fd), e.Path)
+	defer func() { _ = f.Close() }()
+	h := sha256.New()
+	if _, err := io.Copy(h, f); err != nil {
+		return Unchecked, fmt.Errorf("reading ~/%s: %w", e.Path, err)
+	}
+	if hex.EncodeToString(h.Sum(nil)) != e.SHA256 {
+		return Modified, nil
+	}
+	return Intact, nil
 }

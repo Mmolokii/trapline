@@ -36,6 +36,10 @@ type Planner struct {
 	Now time.Time
 	// Catalog defaults to Catalog(); tests replace it.
 	Catalog []Category
+	// Planted names decoys already planted (from the manifest). They are
+	// skipped, and a PickOne category that already has one plants no other,
+	// so running plant again changes nothing.
+	Planted map[string]bool
 }
 
 // Item is one decoy to plant.
@@ -104,7 +108,24 @@ func (p Planner) Plan() (Plan, error) {
 			continue
 		}
 		var eligible []Item
+		var already []string
 		for _, d := range c.Decoys {
+			if p.Planted[d.Name] {
+				already = append(already, d.Name)
+			}
+		}
+		for _, d := range c.Decoys {
+			if p.Planted[d.Name] {
+				plan.Skips = append(plan.Skips, Skip{Category: c.Name, Decoy: d.Name, Reason: "already planted"})
+				continue
+			}
+			if c.Pick == PickOne && len(already) > 0 {
+				plan.Skips = append(plan.Skips, Skip{
+					Category: c.Name, Decoy: d.Name,
+					Reason: fmt.Sprintf("not chosen: one decoy per category, %s is already planted", already[0]),
+				})
+				continue
+			}
 			it, skip := p.planDecoy(c, d)
 			if skip != nil {
 				plan.Skips = append(plan.Skips, *skip)
