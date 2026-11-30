@@ -143,14 +143,14 @@ func Catalog() []Category {
 			Summary:  "an AWS credentials backup beside ~/.aws/credentials, never that file",
 			Severity: SeverityFreeze,
 			Pick:     PickAll,
-			Decoys:   []Decoy{{Name: "aws-credentials", Roots: []string{".aws"}}},
+			Decoys:   []Decoy{{Name: "aws-credentials", Roots: []string{".aws"}, Generate: GenerateAWSCredentials}},
 		},
 		{
 			Name:     config.CategorySSH,
 			Summary:  "an SSH private key with a name ssh never offers automatically",
 			Severity: SeverityFreeze,
 			Pick:     PickAll,
-			Decoys:   []Decoy{{Name: "ssh-key", Roots: []string{".ssh"}, DirMode: 0o700}}, // ssh refuses a group- or world-accessible ~/.ssh
+			Decoys:   []Decoy{{Name: "ssh-key", Roots: []string{".ssh"}, DirMode: 0o700, Generate: GenerateSSHKey}}, // ssh refuses a group- or world-accessible ~/.ssh
 		},
 		{
 			Name:    config.CategoryEnv,
@@ -164,6 +164,7 @@ func Catalog() []Category {
 				Name:          "dotenv",
 				Roots:         []string{"Developer", "Projects", "code", "src"},
 				RootMustExist: true,
+				Generate:      GenerateDotenv,
 			}},
 		},
 	}
