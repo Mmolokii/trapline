@@ -30,7 +30,14 @@ make ci
 
 ## Adding a bait category (from M2)
 
-A category needs: a generator that produces content in the real format (with a test that parses it as that format), placement rules that pass the [safety rules](docs/adr/0007-bait-safety-rules.md), installed-app detection for the app it imitates, and an entry in the default severity table. Generated content must be random per install and contain nothing identifying.
+Categories and their decoys live in `internal/bait/catalog.go`; the category name must also be added to `internal/config` (a test checks the two lists match). A new decoy needs:
+
+- **A `Generator`** (`internal/bait`). It returns files (relative path, content, mode, back-dated `ModTime` from `bait.Backdate`) from the random source it's given, and never touches the filesystem. Add a test that parses the output as its real format: SQLite, PEM, INI, JSON.
+- **To meet the anti-fingerprinting contract.** `TestEveryGeneratorMeetsTheContract` runs every generator in the catalog as 50 pairs of independent installs. It fails if two installs share a file's content or timestamp, if any path or content contains "trapline", or if any timestamp is recent, whole-second or shared within an install. It also checks that paths are relative and modes are safe.
+- **For an imitated app, its `App` metadata:** the `.app` names, plus bundle IDs taken from a source you can cite (the catalog cites Homebrew casks). Leave a bundle ID out rather than guess it. Installed-app detection uses this, so the decoy is planted only when the app isn't installed.
+- **Roots that pass the [safety rules](docs/adr/0007-bait-safety-rules.md)**, and a default severity. Use `alert` where legitimate tools commonly read the location.
+
+Generated content must be random per install and contain nothing identifying.
 
 ## Adding an eslogger fixture set (from M1)
 
