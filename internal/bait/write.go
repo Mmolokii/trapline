@@ -1,0 +1,83 @@
+package bait
+
+// Writer plants planned decoys into one user's home directory and removes
+// them again. It runs as root (under sudo or in the daemon) and writes as the
+// user: every directory and file it creates is chowned to UID:GID through
+// the open descriptor.
+//
+// Its checks repeat the planner's at write time, because the user's home is
+// writable by code running as the user, which may be the attacker (threat
+// model T7):
+//
+//   - The home and every directory on the way are opened one component at a
+//     time with O_NOFOLLOW relative to the previous one, so a symlink
+//     anywhere means an error, never a write elsewhere.
+//   - Existing directories must be owned by the user and not writable by
+//     group or others.
+//   - Files are created with O_CREAT|O_EXCL|O_NOFOLLOW: an existing file or
+//     symlink at the target is never replaced (ADR 0007 rule 1).
+//   - The deny list is checked again (rule 2).
+//   - On any failure, everything created for the decoy so far is removed.
+//
+// Remove deletes recorded entries only if the dev/inode still match, and
+// directories only if empty (rule 5). It never follows a symlink either.
+type Writer struct {
+	// Home is the user's home directory (absolute, not a symlink).
+	Home string
+	// UID and GID own everything the writer creates.
+	UID, GID int
+}
+
+// Entry is one directory or file the writer created.
+type Entry struct {
+	// Path is slash-separated and relative to the home directory.
+	Path string `json:"path"`
+	// Dir is true for a directory.
+	Dir bool `json:"dir,omitempty"`
+	// Dev and Inode identify it; Dev uses the same encoding as event.File
+	// (the dev_t bit pattern as uint32), so the matcher can index it.
+	Dev   uint64 `json:"dev"`
+	Inode uint64 `json:"inode"`
+	// SHA256 is the content hash of a file, hex-encoded.
+	SHA256 string `json:"sha256,omitempty"`
+}
+
+// Outcome is what Remove did with one entry.
+type Outcome int
+
+const (
+	// Removed means the entry was deleted.
+	Removed Outcome = iota
+	// Missing means it was already gone.
+	Missing
+	// Changed means something else is there now (a different inode, a
+	// symlink, a different type); it was left alone.
+	Changed
+	// NotEmpty means a directory we created now holds something we didn't;
+	// it was left alone.
+	NotEmpty
+	// Failed means an error stopped the check or the removal.
+	Failed
+)
+
+func (o Outcome) String() string {
+	switch o {
+	case Removed:
+		return "removed"
+	case Missing:
+		return "missing"
+	case Changed:
+		return "changed"
+	case NotEmpty:
+		return "not empty"
+	default:
+		return "failed"
+	}
+}
+
+// RemoveResult is the outcome for one entry.
+type RemoveResult struct {
+	Entry   Entry
+	Outcome Outcome
+	Err     error
+}

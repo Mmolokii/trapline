@@ -1,0 +1,334 @@
+//go:build unix
+
+package bait
+
+import (
+	"crypto/sha256"
+	"encoding/hex"
+	"errors"
+	"fmt"
+	"path"
+	"path/filepath"
+	"time"
+
+	"golang.org/x/sys/unix"
+)
+
+const (
+	dirFlags  = unix.O_RDONLY | unix.O_DIRECTORY | unix.O_NOFOLLOW | unix.O_CLOEXEC
+	fileFlags = unix.O_WRONLY | unix.O_CREAT | unix.O_EXCL | unix.O_NOFOLLOW | unix.O_CLOEXEC
+)
+
+// devOf encodes st_dev like event.File.Dev.
+func devOf(st *unix.Stat_t) uint64 { return uint64(uint32(st.Dev)) } //nolint:gosec // dev_t bit pattern, as in the eslogger decoder
+
+// openHome opens the home directory without following a symlink.
+func (w Writer) openHome() (int, error) {
+	if !filepath.IsAbs(w.Home) {
+		return -1, fmt.Errorf("home %q is not absolute", w.Home)
+	}
+	fd, err := unix.Open(w.Home, dirFlags, 0)
+	if err != nil {
+		return -1, fmt.Errorf("opening home %s (symbolic links are refused): %w", w.Home, err)
+	}
+	return fd, nil
+}
+
+// checkExistingDir: owned by the user, not writable by group or others.
+func (w Writer) checkExistingDir(fd int, rel string) error {
+	var st unix.Stat_t
+	if err := unix.Fstat(fd, &st); err != nil {
+		return fmt.Errorf("~/%s: %w", rel, err)
+	}
+	if int(st.Uid) != w.UID {
+		return fmt.Errorf("~/%s is owned by uid %d, not the user (uid %d)", rel, st.Uid, w.UID)
+	}
+	if st.Mode&0o022 != 0 {
+		return fmt.Errorf("~/%s is writable by group or others (mode %04o)", rel, st.Mode&0o7777)
+	}
+	return nil
+}
+
+// writeState tracks one Write: open directory descriptors and what was
+// created, for rollback and the result.
+type writeState struct {
+	w       Writer
+	it      Item
+	fds     map[string]int // "." is home
+	created []Entry
+	newest  map[string]time.Time // created dir → newest file time below it
+}
+
+func (s *writeState) close() {
+	for _, fd := range s.fds {
+		_ = unix.Close(fd)
+	}
+}
+
+// dir returns an open descriptor for rel (relative to home), creating it and
+// any missing parents with the item's DirMode.
+func (s *writeState) dir(rel string) (int, error) {
+	if fd, ok := s.fds[rel]; ok {
+		return fd, nil
+	}
+	pfd, err := s.dir(path.Dir(rel))
+	if err != nil {
+		return -1, err
+	}
+	name := path.Base(rel)
+	fd, err := unix.Openat(pfd, name, dirFlags, 0)
+	switch {
+	case err == nil:
+		if err := s.w.checkExistingDir(fd, rel); err != nil {
+			_ = unix.Close(fd)
+			return -1, err
+		}
+	case errors.Is(err, unix.ENOENT):
+		if fd, err = s.mkdir(pfd, name, rel); err != nil {
+			return -1, err
+		}
+	default:
+		return -1, fmt.Errorf("~/%s is a symbolic link or not a directory: %w", rel, err)
+	}
+	s.fds[rel] = fd
+	return fd, nil
+}
+
+func (s *writeState) mkdir(pfd int, name, rel string) (int, error) {
+	if err := unix.Mkdirat(pfd, name, 0o700); err != nil {
+		return -1, fmt.Errorf("creating ~/%s: %w", rel, err)
+	}
+	fd, err := unix.Openat(pfd, name, dirFlags, 0)
+	if err != nil {
+		return -1, fmt.Errorf("~/%s changed while it was being created: %w", rel, err)
+	}
+	var st unix.Stat_t
+	if err := unix.Fstat(fd, &st); err != nil {
+		_ = unix.Close(fd)
+		return -1, fmt.Errorf("~/%s: %w", rel, err)
+	}
+	// Record it before anything else can fail, so rollback removes it.
+	s.created = append(s.created, Entry{Path: rel, Dir: true, Dev: devOf(&st), Inode: st.Ino})
+	s.newest[rel] = time.Time{}
+	if int(st.Uid) != unix.Geteuid() {
+		_ = unix.Close(fd)
+		return -1, fmt.Errorf("~/%s was replaced while it was being created (owner uid %d)", rel, st.Uid)
+	}
+	if err := unix.Fchown(fd, s.w.UID, s.w.GID); err != nil {
+		_ = unix.Close(fd)
+		return -1, fmt.Errorf("chown ~/%s: %w", rel, err)
+	}
+	if err := unix.Fchmod(fd, uint32(s.it.DirMode.Perm())); err != nil {
+		_ = unix.Close(fd)
+		return -1, fmt.Errorf("chmod ~/%s: %w", rel, err)
+	}
+	return fd, nil
+}
+
+func (s *writeState) file(f File) error {
+	rel := path.Join(s.it.Root, f.Path)
+	dirRel := path.Dir(rel)
+	dfd, err := s.dir(dirRel)
+	if err != nil {
+		return err
+	}
+	name := path.Base(rel)
+	fd, err := unix.Openat(dfd, name, fileFlags, 0o600)
+	if errors.Is(err, unix.EEXIST) {
+		return fmt.Errorf("~/%s already exists, and baits never overwrite (ADR 0007 rule 1)", rel)
+	}
+	if err != nil {
+		return fmt.Errorf("creating ~/%s: %w", rel, err)
+	}
+	defer func() { _ = unix.Close(fd) }()
+	var st unix.Stat_t
+	if err := unix.Fstat(fd, &st); err != nil {
+		return fmt.Errorf("~/%s: %w", rel, err)
+	}
+	sum := sha256.Sum256(f.Content)
+	s.created = append(s.created, Entry{Path: rel, Dev: devOf(&st), Inode: st.Ino, SHA256: hex.EncodeToString(sum[:])})
+	for b := f.Content; len(b) > 0; {
+		n, err := unix.Write(fd, b)
+		if err != nil {
+			return fmt.Errorf("writing ~/%s: %w", rel, err)
+		}
+		b = b[n:]
+	}
+	if err := unix.Fchown(fd, s.w.UID, s.w.GID); err != nil {
+		return fmt.Errorf("chown ~/%s: %w", rel, err)
+	}
+	if err := unix.Fchmod(fd, uint32(f.Mode.Perm())); err != nil {
+		return fmt.Errorf("chmod ~/%s: %w", rel, err)
+	}
+	if err := unix.Fsync(fd); err != nil {
+		return fmt.Errorf("fsync ~/%s: %w", rel, err)
+	}
+	if err := setTimes(dfd, name, f.ModTime); err != nil {
+		return fmt.Errorf("setting times on ~/%s: %w", rel, err)
+	}
+	for d := dirRel; d != "."; d = path.Dir(d) {
+		if t, ok := s.newest[d]; ok && f.ModTime.After(t) {
+			s.newest[d] = f.ModTime
+		}
+	}
+	return nil
+}
+
+// setTimes sets access and modification time to t, with nanoseconds, on name
+// in dirfd, without following a symlink.
+func setTimes(dirfd int, name string, t time.Time) error {
+	ts := unix.NsecToTimespec(t.UnixNano())
+	return unix.UtimesNanoAt(dirfd, name, []unix.Timespec{ts, ts}, unix.AT_SYMLINK_NOFOLLOW)
+}
+
+// Write plants one item and returns what it created, in creation order. On
+// error nothing it created is left behind.
+func (w Writer) Write(it Item) ([]Entry, error) {
+	if !cleanRel(it.Root) {
+		return nil, fmt.Errorf("root %q is not a clean path inside the home directory", it.Root)
+	}
+	for _, f := range it.Files {
+		rel := path.Join(it.Root, f.Path)
+		if !cleanRel(f.Path) || !cleanRel(rel) {
+			return nil, fmt.Errorf("file path %q doesn't stay inside the home directory", f.Path)
+		}
+		if reader, denied := autoReadBy(rel); denied {
+			return nil, fmt.Errorf("~/%s would be read automatically by %s (ADR 0007 rule 2)", rel, reader)
+		}
+	}
+	home, err := w.openHome()
+	if err != nil {
+		return nil, err
+	}
+	s := &writeState{w: w, it: it, fds: map[string]int{".": home}, newest: map[string]time.Time{}}
+	created, err := s.run()
+	s.close()
+	if err != nil {
+		w.Remove(created)
+		return nil, err
+	}
+	return created, nil
+}
+
+func (s *writeState) run() ([]Entry, error) {
+	if err := s.w.checkExistingDir(s.fds["."], "(home)"); err != nil {
+		return s.created, err
+	}
+	for _, f := range s.it.Files {
+		if err := s.file(f); err != nil {
+			return s.created, err
+		}
+	}
+	// Back-date created directories, deepest first, to the newest file below
+	// each: a directory dated today would date the bait.
+	for i := len(s.created) - 1; i >= 0; i-- {
+		e := s.created[i]
+		if !e.Dir {
+			continue
+		}
+		t := s.newest[e.Path]
+		if t.IsZero() {
+			continue
+		}
+		if err := setTimes(s.fds[path.Dir(e.Path)], path.Base(e.Path), t); err != nil {
+			return s.created, fmt.Errorf("setting times on ~/%s: %w", e.Path, err)
+		}
+	}
+	return s.created, nil
+}
+
+// Remove deletes entries, last created first, and reports what happened to
+// each, in the order given.
+func (w Writer) Remove(entries []Entry) []RemoveResult {
+	results := make([]RemoveResult, len(entries))
+	for i, e := range entries {
+		results[i] = RemoveResult{Entry: e, Outcome: Failed}
+	}
+	home, err := w.openHome()
+	if err != nil {
+		for i := range results {
+			results[i].Err = err
+		}
+		return results
+	}
+	defer func() { _ = unix.Close(home) }()
+	for i := len(entries) - 1; i >= 0; i-- {
+		results[i].Outcome, results[i].Err = w.removeOne(home, entries[i])
+	}
+	return results
+}
+
+func (w Writer) removeOne(home int, e Entry) (Outcome, error) {
+	if !cleanRel(e.Path) {
+		return Failed, fmt.Errorf("entry path %q is not inside the home directory", e.Path)
+	}
+	pfd, outcome, err := openParent(home, e.Path)
+	if pfd < 0 {
+		return outcome, err
+	}
+	defer func() {
+		if pfd != home {
+			_ = unix.Close(pfd)
+		}
+	}()
+	name := path.Base(e.Path)
+	var st unix.Stat_t
+	if err := unix.Fstatat(pfd, name, &st, unix.AT_SYMLINK_NOFOLLOW); err != nil {
+		if errors.Is(err, unix.ENOENT) {
+			return Missing, nil
+		}
+		return Failed, fmt.Errorf("~/%s: %w", e.Path, err)
+	}
+	isDir := st.Mode&unix.S_IFMT == unix.S_IFDIR
+	if st.Ino != e.Inode || devOf(&st) != e.Dev || isDir != e.Dir {
+		return Changed, nil
+	}
+	flags := 0
+	if e.Dir {
+		flags = unix.AT_REMOVEDIR
+	}
+	if err := unix.Unlinkat(pfd, name, flags); err != nil {
+		if e.Dir && (errors.Is(err, unix.ENOTEMPTY) || errors.Is(err, unix.EEXIST)) {
+			return NotEmpty, nil
+		}
+		return Failed, fmt.Errorf("removing ~/%s: %w", e.Path, err)
+	}
+	return Removed, nil
+}
+
+// openParent walks to rel's parent directory with O_NOFOLLOW. It returns -1
+// and an outcome when the walk can't complete: Missing if a component is
+// gone, Changed if one is no longer a real directory.
+func openParent(home int, rel string) (int, Outcome, error) {
+	dir := path.Dir(rel)
+	if dir == "." {
+		return home, Removed, nil
+	}
+	fd := home
+	for _, part := range splitPath(dir) {
+		next, err := unix.Openat(fd, part, dirFlags, 0)
+		if fd != home {
+			_ = unix.Close(fd)
+		}
+		switch {
+		case err == nil:
+			fd = next
+		case errors.Is(err, unix.ENOENT):
+			return -1, Missing, nil
+		case errors.Is(err, unix.ELOOP), errors.Is(err, unix.ENOTDIR):
+			return -1, Changed, nil
+		default:
+			return -1, Failed, fmt.Errorf("~/%s: %w", dir, err)
+		}
+	}
+	return fd, Removed, nil
+}
+
+func splitPath(p string) []string {
+	var parts []string
+	for p != "." && p != "" {
+		parts = append([]string{path.Base(p)}, parts...)
+		p = path.Dir(p)
+	}
+	return parts
+}

@@ -1,6 +1,8 @@
 package bait
 
 import (
+	"io/fs"
+
 	"github.com/Mmolokii/trapline/internal/config"
 )
 
@@ -54,6 +56,9 @@ type Decoy struct {
 	// root and never creates it (e.g. ~/Developer, which Finder gives a
 	// special icon).
 	RootMustExist bool
+	// DirMode is the permission for directories the writer creates for this
+	// decoy (the root and any missing parents). Zero means 0o755.
+	DirMode fs.FileMode
 	// Generate produces the files. Nil until the decoy's issue lands; the
 	// planner skips a decoy without one.
 	Generate Generator
@@ -95,7 +100,8 @@ func Catalog() []Category {
 						// Preference files in the cask's zap stanza.
 						BundleIDs: []string{"Electrum", "org.org.pythonmac.unspecified.Electrum"},
 					},
-					Roots: []string{".electrum"},
+					Roots:   []string{".electrum"},
+					DirMode: 0o700,
 				},
 			},
 		},
@@ -144,7 +150,7 @@ func Catalog() []Category {
 			Summary:  "an SSH private key with a name ssh never offers automatically",
 			Severity: SeverityFreeze,
 			Pick:     PickAll,
-			Decoys:   []Decoy{{Name: "ssh-key", Roots: []string{".ssh"}}},
+			Decoys:   []Decoy{{Name: "ssh-key", Roots: []string{".ssh"}, DirMode: 0o700}}, // ssh refuses a group- or world-accessible ~/.ssh
 		},
 		{
 			Name:    config.CategoryEnv,
