@@ -74,7 +74,7 @@ func TestBaitsPlantListRemove(t *testing.T) {
 		t.Fatalf("plant: %v\n%s", err, out.String())
 	}
 	text := out.String()
-	for _, want := range []string{"Planting for " + home, "planted", "aws-credentials", "ssh-key", "dotenv", "~/.ssh/id_ed25519_", "~/Developer/", "skipped", "no generator yet", "Self-check: 3 decoy(s)", "all intact."} {
+	for _, want := range []string{"Planting for " + home, "planted", "aws-credentials", "ssh-key", "dotenv", "~/.ssh/id_ed25519_", "~/Developer/", "exodus.wallet/seed.seco", "~/.electrum/wallets/default_wallet", "skipped", "no generator yet", "Self-check: 5 decoy(s)", "all intact."} {
 		if !strings.Contains(text, want) {
 			t.Errorf("plant output missing %q:\n%s", want, text)
 		}

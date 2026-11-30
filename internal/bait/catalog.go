@@ -89,9 +89,10 @@ func Catalog() []Category {
 			Pick:     PickAll,
 			Decoys: []Decoy{
 				{
-					Name:  "exodus",
-					App:   &App{Name: "Exodus", Bundles: []string{"Exodus.app"}},
-					Roots: []string{"Library/Application Support/Exodus"},
+					Name:     "exodus",
+					App:      &App{Name: "Exodus", Bundles: []string{"Exodus.app"}},
+					Roots:    []string{"Library/Application Support/Exodus"},
+					Generate: GenerateExodusWallet,
 				},
 				{
 					Name: "electrum",
@@ -100,8 +101,10 @@ func Catalog() []Category {
 						// Preference files in the cask's zap stanza.
 						BundleIDs: []string{"Electrum", "org.org.pythonmac.unspecified.Electrum"},
 					},
-					Roots:   []string{".electrum"},
-					DirMode: 0o700,
+					Roots: []string{".electrum"},
+					// Electrum's make_dir creates its folders 0700.
+					DirMode:  0o700,
+					Generate: GenerateElectrumWallet,
 				},
 			},
 		},
