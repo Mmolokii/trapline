@@ -52,6 +52,6 @@ baits:
 |---|---|
 | `wallet` | Exodus and Electrum wallet folders, each only if that app isn't installed |
 | `browser` | A profile for a Chromium-family browser that isn't installed |
-| `aws` | A credentials backup next to `~/.aws/credentials`, never the file the AWS CLI reads |
-| `ssh` | A private key with a non-default name in `~/.ssh`, never one `ssh` offers automatically |
-| `env` | `.env` files in plausible project folders |
+| `aws` | A credentials backup next to `~/.aws/credentials` (such as `credentials.bak`), never the file the AWS CLI reads |
+| `ssh` | An ed25519 private key and its `.pub` with a non-default name in `~/.ssh` (such as `id_ed25519_work`), never one `ssh` offers automatically |
+| `env` | A `.env` file in a new project folder inside an existing `~/Developer`, `~/Projects`, `~/code` or `~/src`; skipped if none exists |
