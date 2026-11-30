@@ -161,8 +161,11 @@ func Catalog() []Category {
 			Severity: SeverityAlert,
 			Pick:     PickOne,
 			Decoys: []Decoy{{
-				Name:          "dotenv",
-				Roots:         []string{"Developer", "Projects", "code", "src"},
+				Name: "dotenv",
+				// Common top-level project folders. Not ~/Desktop or ~/Documents:
+				// iCloud's "Desktop & Documents" sync would upload the decoy and
+				// its daemon would touch it.
+				Roots:         []string{"Developer", "Projects", "code", "src", "dev", "workspace", "repos", "git", "GitHub"},
 				RootMustExist: true,
 				Generate:      GenerateDotenv,
 			}},

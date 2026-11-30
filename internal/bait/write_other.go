@@ -20,3 +20,12 @@ func (w Writer) Remove(entries []Entry) []RemoveResult {
 	}
 	return out
 }
+
+// Check needs the Unix *at system calls; Trapline only plants on macOS.
+func (w Writer) Check(entries []Entry) []CheckResult {
+	out := make([]CheckResult, len(entries))
+	for i, e := range entries {
+		out[i] = CheckResult{Entry: e, State: Unchecked, Err: errors.ErrUnsupported}
+	}
+	return out
+}
