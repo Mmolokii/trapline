@@ -1,6 +1,6 @@
 # Progress
 
-_Last updated: 2026-11-30_ · **Build mode** (no learner tasks)
+_Last updated: 2026-12-01_ · **Build mode** (no learner tasks)
 
 > Narrative status. The [Trapline board](https://github.com/users/Mmolokii/projects/6) and its issues are the system of record for individual pieces of work. The plan is [docs/BUILD_PROMPT.md](docs/BUILD_PROMPT.md).
 
@@ -10,7 +10,7 @@ _Last updated: 2026-11-30_ · **Build mode** (no learner tasks)
 |---|---|
 | M0 · Foundations | ✅ Done ([#2](https://github.com/Mmolokii/trapline/pull/2)) |
 | M1 · Event source | ✅ Done (#10 closes it) |
-| M2 · Bait engine | 🟡 In progress |
+| M2 · Bait engine | ✅ Done (closing real-Mac run, 2026-12-01) |
 | M3 · Detection | ⚪ Not started |
 | M4 · Response | ⚪ Not started |
 | M5 · Daemon, IPC and CLI | ⚪ Not started |
@@ -85,6 +85,22 @@ _Last updated: 2026-11-30_ · **Build mode** (no learner tasks)
 - **M2 real-Mac run** (author's Mac, macOS 27.2.1, 2026-12-01, `sudo` from the Claude app's terminal, which has no Full Disk Access). `~/Developer` was created first so the `.env` decoy had a root. **Planted and verified**: Electrum, AWS, SSH and `.env` (4 decoys, 5 files, 4 directories). Every path was owned by the user with the expected modes and back-dated. `ssh-keygen` read the key; the Electrum wallet parsed. `list` showed all 9 paths intact, and `remove` removed all 9 with a clean residue check. Before and after snapshots of every affected folder were identical except folder mtimes (#81). **Failed**: Exodus and Brave. macOS refused to create their `~/Library/Application Support` folders (EPERM from TCC's app-data protection, which maps those folders to `com.electron.exodus` and `com.brave.Browser` even though neither app is installed; #80). The failure exposed a bug: the rollback left an empty `BraveSoftware/` folder and the CLI claimed nothing was left (#79, fixed). Not yet shown on a real Mac: the browser category and Exodus, pending #80
 - **#80**: macOS 27 app-data protection, measured (ADR 0013). From Terminal.app with Full Disk Access, all five categories planted (Exodus and Edge included), listed intact, and were removed with a clean residue check. A process without Full Disk Access was refused on all 14 reads and listings of the Exodus and Edge decoys, yet `eslogger open` recorded the open from that process for every one. So app-data decoys still detect, and the stealer gets nothing. Spotlight (`mds`, `mdworker_shared`) opened every new decoy within ~2 s of planting, a measured false-positive source for M3. The CLI now explains EPERM ("run from a terminal with Full Disk Access"), and Exodus's bundle ID `com.electron.exodus` (named by `tccd`) is in the catalog
 - **#81**: planting or removing no longer dates an existing folder. The writer records the access and modification times of every pre-existing folder before it first adds an entry (the home included, when it creates `~/.aws`) and puts them back, with nanoseconds, after planting and after a rollback. Remove does the same for folders it removes entries from. Times are set through the parent's descriptor without following symlinks, and a failure is reported. The change time (ctime) can't be set by anyone, so it still shows when Trapline touched a folder
+
+**Closing run** (author's Mac, Apple M4, macOS 27.2.1, 2026-12-01). Everything ran in Terminal.app with Full Disk Access (ADR 0013), from `main` at `ccba16d`. Every step exited 0.
+- **Plant**: all five categories, 6 decoys: Exodus (3 `.seco` files), Electrum, Vivaldi (picked at random from the browsers not installed; Chromium skipped as installed by its data folder), AWS credentials backup, SSH key and `.pub`, and `.env` in `~/Developer`. That's 12 files and 8 directories, and the self-check found all intact.
+- **List**: every path intact. **Plant again**: planted nothing; every decoy was "already planted", and the other browsers were "not chosen, vivaldi is already planted".
+- **Inspect** (as the user):
+  - every file owned by the user, with the real apps' modes, and back-dated (Dec 2024 to Nov 2026)
+  - the `.seco` files start with `SECO`
+  - `file` identifies the Electrum wallet and Local State as JSON, and the SSH pair as an OpenSSH private key and an ED25519 public key
+  - `/usr/bin/sqlite3` integrity check `ok` on all three browser databases, with page sizes 2048/4096/2048 as Chrome writes them. Login Data is 40960 bytes and Web Data 161792 bytes, the same sizes as Chrome 158's own files
+- **Remove**: all 20 paths removed; the residue check found nothing.
+- **Snapshots** of the home, `~/Library/Application Support`, and every folder the run could touch, taken before and after with access and modification times to the nanosecond: **identical**.
+
+M2's definition of done is met: five categories planted on a real Mac, remove leaves nothing, re-running is idempotent, and the property tests pass (real formats, unique per install, no "trapline"). Known gaps carried forward are listed under each issue above (Electrum addresses not derived from the xpub, Chrome's other profile files, one Chrome version's schema for every browser, Opera's layout unverified).
+
+**Next**
+- M3 · Detection. The measured inputs from M2: Spotlight's `mds` and `mdworker_shared` open every new decoy within ~2 s of planting and must be allowed by code-signing identity (ADR 0005, ADR 0013). The daemon must ignore its own opens. A stealer without Full Disk Access is still reported (#80)
 
 ## Decisions pending (the author's)
 
