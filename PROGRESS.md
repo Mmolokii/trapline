@@ -119,6 +119,11 @@ M2's definition of done is met: five categories planted on a real Mac, remove le
   - **Matcher.** Path and `(dev, inode)` indexes are built from the manifest's files. Every operation maps to a kind (read, write, remove, move, copy, replace), from either side of a two-path operation. Copies, moves and swaps of a bait become tracked derivatives (capped at 4096), and their paths are returned for the prefilter.
   - **Deduper.** One incident per (pid, pidversion, planted bait) per window, timed by event timestamps; earlier-stamped events in a burst join it.
   - **Tests.** An end-to-end test uses a recorded macOS 27.2.1 `clone`: the prefilter drops an open of the copy until the matcher's output becomes a needle, and keeps it after. Coverage is 97.5%, and seven deliberate bugs were each caught
+- **#23**: `internal/policy` allowlist and own-process filter, platform-neutral and in `make portable`.
+  - **Rules.** `{signing_id, platform_binary}`, `{signing_id, team_id}` or `{cdhash}`, validated; a path, a name or a bare signing ID never matches (ADR 0005).
+  - **Defaults.** Spotlight (5 processes), Time Machine (2), QuickLook thumbnails (2), iCloud Drive, File Provider and CloudKit. Each signing ID was read with `codesign -dv` on macOS 27.2.1, and all are platform binaries. QuickLook's spacebar preview is deliberately not allowed: it renders a decoy because someone asked, and M3 lists it as a case to detect.
+  - **Self filter.** PID with pidversion, signing ID with team ID (from M7), or the exact cdhash for unsigned and ad-hoc builds.
+  - **Tests.** Every process in the recorded fixtures (cat, cp, python3, Gatekeeper, ad-hoc test binaries) is checked to be not allowed. Coverage 97.8%, six deliberate bugs caught. Noted for #24: `syspolicyd` and XProtect open many files on macOS 27 and stay off the list unless the live matrix shows them touching baits
 - **#22**: enrichment. `detect.Enricher` builds the incident (DESIGN §4): bait and origin, kind and operation, the process with its identity from the event, the responsible process, and the ancestry.
   - **Walk.** Parents are looked up at detection time and the walk stops at launchd, an exited parent (recorded as exited), or a reused PID: a "parent" that started after its child isn't blamed. Bounded and cycle-safe.
   - **macOS.** `darwin.ProcessTable` uses `sysctl` (no cgo).
