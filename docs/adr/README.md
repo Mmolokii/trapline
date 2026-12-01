@@ -27,3 +27,4 @@ Numbers are assigned in order. Before taking a number, check the reserved list. 
 | [0010](0010-eslogger-process-group-and-ci-runners.md) | eslogger in its own process group, FDA on `trapline` only, live tests on runners; delivery is batched (≤ ~250 ms) | Accepted |
 | [0011](0011-prefilter-single-pass-name-field-scan.md) | Prefilter: one pass over name fields and a hash lookup, case-folded | Accepted |
 | [0012](0012-write-browser-decoy-databases-with-mattn-go-sqlite3.md) | Write browser-decoy SQLite databases with `mattn/go-sqlite3` (cgo) | Accepted |
+| [0013](0013-app-data-decoys-under-macos-app-data-protection.md) | Keep app-data decoys under macOS's app-data protection; plant them with Full Disk Access | Accepted |

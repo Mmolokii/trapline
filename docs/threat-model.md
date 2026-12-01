@@ -44,6 +44,7 @@ _Version 1 (M0, 2026-11-29). Reviewed at the end of M8 against the built system.
 | T13 | Audit log tampering by a user-level attacker | Root-owned `0600`; optional forwarding to an external sink | Design (M4, M6) |
 | T14 | Compromised dependency or release pipeline | Minimal dependencies, `go mod verify`, govulncheck, actions pinned to SHAs, zizmor, signed and notarized releases with checksums | M0 (CI), M7 (signing) |
 | T15 | A2 edits the config to switch Trapline off (fewer baits, a softer mode) | The daemon loads the config only if it's a regular file (not a symlink) and both it and its directory are owned by root and not writable by group or others; otherwise it refuses to start with that file. The open file is checked, not the path ([docs/configuration.md](configuration.md)) | Built (M2, #13) |
+| T16 | macOS hides an app-data decoy from a stealer, so Trapline never sees the attempt | Measured on macOS 27.2.1: TCC refuses a stealer without Full Disk Access, and eslogger still reports its open (NOTIFY_OPEN from the stealer's own process); a stealer with Full Disk Access reads the decoy and is reported. Repeated on real Macs each release, because CI runners don't enforce TCC ([ADR 0013](adr/0013-app-data-decoys-under-macos-app-data-protection.md)) | Measured (M2, #80) |
 
 ## Out of scope
 
