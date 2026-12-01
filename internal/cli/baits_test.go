@@ -3,6 +3,7 @@ package cli
 import (
 	"bytes"
 	"errors"
+	"fmt"
 	"io/fs"
 	"math/rand/v2"
 	"os"
@@ -10,6 +11,7 @@ import (
 	"sort"
 	"strconv"
 	"strings"
+	"syscall"
 	"testing"
 	"time"
 
@@ -337,5 +339,21 @@ func TestFailureDetailNeverClaimsACleanDiskWithLeftovers(t *testing.T) {
 		if !strings.Contains(left, want) {
 			t.Errorf("%q should mention %q", left, want)
 		}
+	}
+}
+
+// TestFailureDetailExplainsAppDataProtection is #80: on macOS 27, creating
+// an app's Application Support folder fails with EPERM unless the process
+// planting has Full Disk Access. Say so instead of a bare EPERM.
+func TestFailureDetailExplainsAppDataProtection(t *testing.T) {
+	err := fmt.Errorf("creating ~/Library/Application Support/Exodus: %w", syscall.EPERM)
+	d := failureDetail(bait.Failure{Err: err})
+	for _, want := range []string{"Full Disk Access", "nothing of it was left on disk"} {
+		if !strings.Contains(d, want) {
+			t.Errorf("%q should mention %q", d, want)
+		}
+	}
+	if d := failureDetail(bait.Failure{Err: errors.New("disk full")}); strings.Contains(d, "Full Disk Access") {
+		t.Errorf("unrelated failure mentions Full Disk Access: %q", d)
 	}
 }

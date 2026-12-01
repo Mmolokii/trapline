@@ -124,3 +124,25 @@ func TestRandSources(t *testing.T) {
 		t.Error("two production sources produced the same values")
 	}
 }
+
+// TestCatalogBundleIDsSeenOnARealMac pins the bundle IDs macOS itself named
+// for these apps' data folders: tccd logged them when it guarded the folders
+// on macOS 27 (#80).
+func TestCatalogBundleIDsSeenOnARealMac(t *testing.T) {
+	want := map[string]string{"exodus": "com.electron.exodus", "brave": "com.brave.Browser", "edge": "com.microsoft.edgemac"}
+	for _, c := range Catalog() {
+		for _, d := range c.Decoys {
+			id, ok := want[d.Name]
+			if !ok {
+				continue
+			}
+			delete(want, d.Name)
+			if d.App == nil || !slices.Contains(d.App.BundleIDs, id) {
+				t.Errorf("%s: bundle IDs %v, want %s", d.Name, d.App.BundleIDs, id)
+			}
+		}
+	}
+	if len(want) > 0 {
+		t.Errorf("not in the catalog: %v", want)
+	}
+}

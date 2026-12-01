@@ -10,6 +10,7 @@ import (
 	"path"
 	"strconv"
 	"strings"
+	"syscall"
 	"text/tabwriter"
 	"time"
 
@@ -381,8 +382,14 @@ func runBaitsRemove(w io.Writer, deps baitsDeps) error {
 // failureDetail explains a failed decoy, and says the disk is clean only when
 // the rollback removed everything (#79).
 func failureDetail(f bait.Failure) string {
-	if len(f.Left) == 0 {
-		return fmt.Sprintf("%v (nothing of it was left on disk)", f.Err)
+	hint := ""
+	if errors.Is(f.Err, syscall.EPERM) {
+		// macOS's app-data protection (#80, ADR 0013): root isn't enough;
+		// the app responsible for this process needs Full Disk Access.
+		hint = "; macOS protects this app's data folder: run from a terminal with Full Disk Access (the daemon has it)"
 	}
-	return fmt.Sprintf("%v (recorded in the manifest: `trapline baits remove` deletes it)", f.Err)
+	if len(f.Left) == 0 {
+		return fmt.Sprintf("%v (nothing of it was left on disk%s)", f.Err, hint)
+	}
+	return fmt.Sprintf("%v (recorded in the manifest: `trapline baits remove` deletes it%s)", f.Err, hint)
 }

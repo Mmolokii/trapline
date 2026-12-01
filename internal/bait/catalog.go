@@ -77,8 +77,8 @@ type Category struct {
 //
 // Data directories and bundle IDs come from Homebrew's cask definitions
 // (their zap stanzas and preference-file names), checked 2026-11-30.
-// Exodus has no cask, so its bundle ID is left empty until #18 confirms it on
-// a real install. Directory and file modes are set by each generator's issue
+// Exodus has no cask; its bundle ID, com.electron.exodus, is the one macOS
+// named when TCC guarded its data folder on macOS 27 (#80). Directory and file modes are set by each generator's issue
 // (#15, #16, #17) from what the real app creates.
 func Catalog() []Category {
 	return []Category{
@@ -90,7 +90,7 @@ func Catalog() []Category {
 			Decoys: []Decoy{
 				{
 					Name:     "exodus",
-					App:      &App{Name: "Exodus", Bundles: []string{"Exodus.app"}},
+					App:      &App{Name: "Exodus", Bundles: []string{"Exodus.app"}, BundleIDs: []string{"com.electron.exodus"}},
 					Roots:    []string{"Library/Application Support/Exodus"},
 					Generate: GenerateExodusWallet,
 				},
