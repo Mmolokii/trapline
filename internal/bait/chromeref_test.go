@@ -4,6 +4,7 @@ package bait
 
 import (
 	"context"
+	"database/sql"
 	"encoding/json"
 	"fmt"
 	"io/fs"
@@ -115,6 +116,42 @@ func keyTree(prefix string, v any, out *[]string) {
 	}
 }
 
+// logRows logs every row of query against the database at path.
+func logRows(t *testing.T, path, query string) {
+	t.Helper()
+	db, err := sql.Open("sqlite3", "file:"+path+"?mode=ro&immutable=1")
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer func() { _ = db.Close() }()
+	rows, err := db.QueryContext(t.Context(), query)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer func() { _ = rows.Close() }()
+	cols, _ := rows.Columns()
+	var out []string
+	for rows.Next() {
+		vals := make([]any, len(cols))
+		ptrs := make([]any, len(cols))
+		for i := range vals {
+			ptrs[i] = &vals[i]
+		}
+		if err := rows.Scan(ptrs...); err != nil {
+			t.Fatal(err)
+		}
+		var cells []string
+		for i, v := range vals {
+			if b, ok := v.([]byte); ok {
+				v = string(b)
+			}
+			cells = append(cells, fmt.Sprintf("%s=%v", cols[i], v))
+		}
+		out = append(out, strings.Join(cells, " | "))
+	}
+	t.Logf("%s:\n%s", query, strings.Join(out, "\n"))
+}
+
 func TestChromeReference(t *testing.T) {
 	dir := referenceProfile(t)
 	if v, err := exec.Command(chromePath(t), "--version").Output(); err == nil { //nolint:gosec // as above
@@ -132,6 +169,9 @@ func TestChromeReference(t *testing.T) {
 		b, _ := json.MarshalIndent(info, "", "  ")
 		t.Logf("%s:\n%s", name, b)
 	}
+	logRows(t, filepath.Join(dir, "Default", "Cookies"),
+		"SELECT host_key, name, length(value), hex(substr(encrypted_value, 1, 3)), length(encrypted_value), creation_utc, expires_utc, is_secure, is_httponly, has_expires, is_persistent, priority, samesite, source_scheme, source_port, source_type, top_frame_site_key, has_cross_site_ancestor FROM cookies")
+	logRows(t, filepath.Join(dir, "Default", "Web Data"), "SELECT * FROM keywords ORDER BY id")
 
 	b, err := os.ReadFile(filepath.Join(dir, "Local State")) //nolint:gosec // the test's own profile
 	if err != nil {

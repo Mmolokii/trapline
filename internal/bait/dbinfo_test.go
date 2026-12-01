@@ -23,7 +23,11 @@ type dbInfo struct {
 	Encoding     uint32            `json:"encoding"`      // header bytes 56–59: 1 UTF-8
 	UserVersion  uint32            `json:"user_version"`  // header bytes 60–63
 	AppID        uint32            `json:"application_id"`
-	Schema       []string          `json:"schema"` // "type name: sql", sorted
+	PageCount    uint32            `json:"page_count"`     // header bytes 28–31
+	FreePages    uint32            `json:"freelist_pages"` // header bytes 36–39
+	SQLite       uint32            `json:"sqlite_version"` // header bytes 96–99: the library that last wrote it
+	Created      []string          `json:"created"`        // tables and indexes in rootpage order
+	Schema       []string          `json:"schema"`         // "type name: sql", sorted
 	Meta         map[string]string `json:"meta,omitempty"`
 	Integrity    string            `json:"integrity"`
 	Rows         map[string]int    `json:"rows"`
@@ -54,6 +58,9 @@ func inspectDB(t *testing.T, path string) dbInfo {
 		Encoding:     binary.BigEndian.Uint32(h[56:60]),
 		UserVersion:  binary.BigEndian.Uint32(h[60:64]),
 		AppID:        binary.BigEndian.Uint32(h[68:72]),
+		PageCount:    binary.BigEndian.Uint32(h[28:32]),
+		FreePages:    binary.BigEndian.Uint32(h[36:40]),
+		SQLite:       binary.BigEndian.Uint32(h[96:100]),
 		Rows:         map[string]int{},
 	}
 	if info.PageSize == 1 {
@@ -87,6 +94,18 @@ func inspectDB(t *testing.T, path string) dbInfo {
 	}
 	_ = rows.Close()
 	sort.Strings(info.Schema)
+	order, err := db.QueryContext(t.Context(), "SELECT name FROM sqlite_master WHERE rootpage > 0 ORDER BY rootpage")
+	if err != nil {
+		t.Fatal(err)
+	}
+	for order.Next() {
+		var name string
+		if err := order.Scan(&name); err != nil {
+			t.Fatal(err)
+		}
+		info.Created = append(info.Created, name)
+	}
+	_ = order.Close()
 	for _, tbl := range tables {
 		var n int
 		if err := db.QueryRowContext(t.Context(), `SELECT count(*) FROM "`+tbl+`"`).Scan(&n); err != nil {
