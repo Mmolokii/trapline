@@ -15,7 +15,7 @@ GOLANGCI_LINT_VERSION := 2.15.0
 # Packages that must build on any OS: everything downstream of the event
 # source works on platform-neutral events (DESIGN.md §6). Add each new
 # portable package here.
-PORTABLE_PKGS := ./internal/bait ./internal/config ./internal/detect ./internal/event/... ./internal/source ./internal/source/sourcetest ./internal/source/eslogger ./internal/source/replay
+PORTABLE_PKGS := ./internal/bait ./internal/config ./internal/detect ./internal/event/... ./internal/policy ./internal/source ./internal/source/sourcetest ./internal/source/eslogger ./internal/source/replay
 
 VERSION ?= $(shell git describe --tags --always --dirty 2>/dev/null || echo dev)
 COMMIT  ?= $(shell git rev-parse --short HEAD 2>/dev/null || echo none)
