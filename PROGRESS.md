@@ -11,7 +11,7 @@ _Last updated: 2026-12-01_ · **Build mode** (no learner tasks)
 | M0 · Foundations | ✅ Done ([#2](https://github.com/Mmolokii/trapline/pull/2)) |
 | M1 · Event source | ✅ Done (#10 closes it) |
 | M2 · Bait engine | ✅ Done (closing real-Mac run, 2026-12-01) |
-| M3 · Detection | ⚪ Not started |
+| M3 · Detection | 🟡 In progress |
 | M4 · Response | ⚪ Not started |
 | M5 · Daemon, IPC and CLI | ⚪ Not started |
 | M5.5 · Dogfood week | ⚪ Not started |
@@ -44,7 +44,7 @@ _Last updated: 2026-12-01_ · **Build mode** (no learner tasks)
 - M1 starts with the spike in #3
 
 **Next**
-- M2 · Bait engine, starting with the SQLite ADR (#12) and the config package (#13)
+- M3 · Detection: #21 matcher, then #23 allowlist and own-process filter, #22 enrichment, #24 the edge-case matrix (see the M3 status below)
 
 ## M1 status
 
@@ -109,3 +109,13 @@ M2's definition of done is met: five categories planted on a real Mac, remove le
 ## Known issues
 
 - None yet.
+
+## M3 status
+
+**Plan:** #21 matcher and dedupe, #23 default allowlist and own-process filter (Spotlight is a measured case, ADR 0013), #22 enrichment and ancestry, then #24, the edge-case matrix from fixtures and live (hard links, rename-then-open, Finder copy, `cat`, Python `open()`, `ditto`/zip of the parent folder, QuickLook). Done when every case is detected from replayed fixtures and live, and Spotlight indexing a fresh bait produces no alert.
+
+**Done**
+- **#21**: `internal/detect`, which is platform-neutral and in `make portable`.
+  - **Matcher.** Path and `(dev, inode)` indexes are built from the manifest's files. Every operation maps to a kind (read, write, remove, move, copy, replace), from either side of a two-path operation. Copies, moves and swaps of a bait become tracked derivatives (capped at 4096), and their paths are returned for the prefilter.
+  - **Deduper.** One incident per (pid, pidversion, planted bait) per window, timed by event timestamps; earlier-stamped events in a burst join it.
+  - **Tests.** An end-to-end test uses a recorded macOS 27.2.1 `clone`: the prefilter drops an open of the copy until the matcher's output becomes a needle, and keeps it after. Coverage is 97.5%, and seven deliberate bugs were each caught
