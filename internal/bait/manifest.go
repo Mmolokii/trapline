@@ -45,6 +45,9 @@ type Planted struct {
 	PlantedAt time.Time       `json:"planted_at"`
 	// Entries are the directories and files created, in creation order.
 	Entries []Entry `json:"entries"`
+	// Incomplete means planting failed and Entries are what its rollback
+	// couldn't remove (#79). remove deletes them like any other entry.
+	Incomplete bool `json:"incomplete,omitempty"`
 }
 
 // LoadManifest reads the manifest at path. A missing file is an empty

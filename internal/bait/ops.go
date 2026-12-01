@@ -1,17 +1,21 @@
 package bait
 
 import (
+	"errors"
 	"fmt"
 
 	"github.com/Mmolokii/trapline/internal/config"
 )
 
-// Failure is a planned decoy the writer couldn't plant (nothing of it is
-// left on disk: the writer rolls back).
+// Failure is a planned decoy the writer couldn't plant. The writer rolls
+// back; Left lists anything the rollback couldn't remove, which Plant records
+// in the manifest so remove can retry it (#79). Empty Left means nothing of
+// the decoy is on disk.
 type Failure struct {
 	Category config.Category
 	Decoy    string
 	Err      error
+	Left     []Entry
 }
 
 // PlantResult is what Plant did.
@@ -44,7 +48,18 @@ func Plant(p Planner, w Writer, m *Manifest, save func(Manifest) error) (PlantRe
 	for _, it := range plan.Items {
 		entries, err := w.Write(it)
 		if err != nil {
-			res.Failures = append(res.Failures, Failure{Category: it.Category, Decoy: it.Decoy, Err: err})
+			f := Failure{Category: it.Category, Decoy: it.Decoy, Err: err}
+			var rb *RollbackError
+			if errors.As(err, &rb) {
+				f.Left = rb.Left
+				m.Home, m.UID = p.Home, w.UID
+				m.Baits = append(m.Baits, Planted{Category: it.Category, Decoy: it.Decoy, Severity: it.Severity, Root: it.Root, PlantedAt: p.Now.UTC(), Entries: rb.Left, Incomplete: true})
+				if serr := save(*m); serr != nil {
+					res.Failures = append(res.Failures, f)
+					return res, fmt.Errorf("%s left files on disk and the manifest recording them couldn't be saved: %w", it.Decoy, serr)
+				}
+			}
+			res.Failures = append(res.Failures, f)
 			continue
 		}
 		pl := Planted{Category: it.Category, Decoy: it.Decoy, Severity: it.Severity, Root: it.Root, PlantedAt: p.Now.UTC(), Entries: entries}
@@ -52,7 +67,9 @@ func Plant(p Planner, w Writer, m *Manifest, save func(Manifest) error) (PlantRe
 		m.Baits = append(m.Baits, pl)
 		if err := save(*m); err != nil {
 			m.Baits = m.Baits[:len(m.Baits)-1]
-			w.Remove(entries)
+			if left := leftovers(w.Remove(entries)); len(left) > 0 {
+				return res, &RollbackError{Err: fmt.Errorf("saving the manifest failed, and removing %s again failed too: %w", it.Decoy, err), Left: left}
+			}
 			return res, fmt.Errorf("saving the manifest failed, so %s was removed again: %w", it.Decoy, err)
 		}
 		res.Planted = append(res.Planted, pl)

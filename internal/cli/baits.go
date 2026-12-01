@@ -243,7 +243,7 @@ func runBaitsPlant(w io.Writer, deps baitsDeps, dryRun bool) error {
 		fmt.Fprintf(tw, "planted\t%s\t%s\t%s\n", pl.Category, pl.Decoy, entryFiles(pl.Entries))
 	}
 	for _, f := range res.Failures {
-		fmt.Fprintf(tw, "failed\t%s\t%s\t%v (nothing of it was left on disk)\n", f.Category, f.Decoy, f.Err)
+		fmt.Fprintf(tw, "failed\t%s\t%s\t%s\n", f.Category, f.Decoy, failureDetail(f))
 	}
 	printSkips(tw, res.Skips)
 	if err := tw.Flush(); err != nil {
@@ -309,13 +309,17 @@ func runBaitsList(w io.Writer, deps baitsDeps) error {
 	}
 	intact := true
 	for _, b := range s.manifest.Baits {
+		decoy := b.Decoy
+		if b.Incomplete {
+			decoy += " (failed, left over)"
+		}
 		for _, e := range b.Entries {
 			r := states[e]
 			p := tilde(e.Path)
 			if e.Dir {
 				p += "/"
 			}
-			fmt.Fprintf(tw, "%s\t%s\t%s\t%s\t%s\n", b.Category, b.Decoy, b.PlantedAt.Local().Format("2006-01-02 15:04"), r.State, p)
+			fmt.Fprintf(tw, "%s\t%s\t%s\t%s\t%s\n", b.Category, decoy, b.PlantedAt.Local().Format("2006-01-02 15:04"), r.State, p)
 			intact = intact && r.State == bait.Intact
 		}
 	}
@@ -372,4 +376,13 @@ func runBaitsRemove(w io.Writer, deps baitsDeps) error {
 		fmt.Fprintf(w, "  %s (%s)\n", tilde(r.Entry.Path), r.State)
 	}
 	return fmt.Errorf("%d path(s) Trapline created are still there; they stay in the manifest so remove can retry", len(rep.Residue))
+}
+
+// failureDetail explains a failed decoy, and says the disk is clean only when
+// the rollback removed everything (#79).
+func failureDetail(f bait.Failure) string {
+	if len(f.Left) == 0 {
+		return fmt.Sprintf("%v (nothing of it was left on disk)", f.Err)
+	}
+	return fmt.Sprintf("%v (recorded in the manifest: `trapline baits remove` deletes it)", f.Err)
 }

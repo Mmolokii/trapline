@@ -1,5 +1,10 @@
 package bait
 
+import (
+	"fmt"
+	"strings"
+)
+
 // Writer plants planned decoys into one user's home directory and removes
 // them again. It runs as root (under sudo or in the daemon) and writes as the
 // user: every directory and file it creates is chowned to UID:GID through
@@ -125,4 +130,37 @@ type CheckResult struct {
 	Entry Entry
 	State State
 	Err   error
+}
+
+// RollbackError is a failed Write whose rollback couldn't remove everything
+// it had created (#79). Left are those entries, still on disk; the caller
+// must record them so remove can retry, and must not report a clean disk.
+type RollbackError struct {
+	Err  error
+	Left []Entry
+}
+
+func (e *RollbackError) Error() string {
+	paths := make([]string, len(e.Left))
+	for i, l := range e.Left {
+		paths[i] = "~/" + l.Path
+		if l.Dir {
+			paths[i] += "/"
+		}
+	}
+	return fmt.Sprintf("%v; rolling back left %s on disk", e.Err, strings.Join(paths, ", "))
+}
+
+func (e *RollbackError) Unwrap() error { return e.Err }
+
+// leftovers returns the entries a Remove didn't get rid of. Missing counts as
+// gone.
+func leftovers(results []RemoveResult) []Entry {
+	var left []Entry
+	for _, r := range results {
+		if r.Outcome != Removed && r.Outcome != Missing {
+			left = append(left, r.Entry)
+		}
+	}
+	return left
 }

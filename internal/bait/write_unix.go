@@ -184,7 +184,8 @@ func setTimes(dirfd int, name string, t time.Time) error {
 }
 
 // Write plants one item and returns what it created, in creation order. On
-// error nothing it created is left behind.
+// error it removes what it created; anything it couldn't remove is returned
+// in a *RollbackError.
 func (w Writer) Write(it Item) ([]Entry, error) {
 	if !cleanRel(it.Root) {
 		return nil, fmt.Errorf("root %q is not a clean path inside the home directory", it.Root)
@@ -206,11 +207,20 @@ func (w Writer) Write(it Item) ([]Entry, error) {
 	created, err := s.run()
 	s.close()
 	if err != nil {
-		w.Remove(created)
+		if beforeRollback != nil {
+			beforeRollback()
+		}
+		if left := leftovers(w.Remove(created)); len(left) > 0 {
+			return nil, &RollbackError{Err: err, Left: left}
+		}
 		return nil, err
 	}
 	return created, nil
 }
+
+// beforeRollback lets a test change the disk between a failure and its
+// rollback, to make the rollback fail. Nil outside tests.
+var beforeRollback func()
 
 func (s *writeState) run() ([]Entry, error) {
 	if err := s.w.checkExistingDir(s.fds["."], "(home)"); err != nil {
