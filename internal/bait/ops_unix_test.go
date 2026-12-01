@@ -363,3 +363,78 @@ func TestCheckBadHomeAndPath(t *testing.T) {
 		t.Errorf("%+v", r)
 	}
 }
+
+// TestPlantRecordsRollbackLeftovers is #79: what a failed rollback leaves is
+// recorded (incomplete) so remove can delete it later, and the failure says
+// what was left.
+func TestPlantRecordsRollbackLeftovers(t *testing.T) {
+	e := newOpsEnv(t)
+	must(t, os.MkdirAll(filepath.Join(e.home, ".aws"), 0o755))
+	// A group-writable folder: the planner allows it, the writer refuses it,
+	// so the failure happens mid-write, after .aws/sub was created.
+	must(t, os.Mkdir(filepath.Join(e.home, ".aws", "x"), 0o755))
+	must(t, os.Chmod(filepath.Join(e.home, ".aws", "x"), 0o775))
+	cat := []Category{{Name: config.CategoryAWS, Severity: SeverityFreeze, Pick: PickAll, Decoys: []Decoy{
+		{Name: "two", Roots: []string{".aws"}, Generate: fileGen("sub/a", "x/b")},
+	}}}
+	p := e.p
+	p.Catalog = cat
+	p.Categories = []config.Category{config.CategoryAWS}
+	beforeRollback = func() { must(t, os.WriteFile(filepath.Join(e.home, ".aws", "sub", "user-file"), []byte("x"), 0o600)) }
+	t.Cleanup(func() { beforeRollback = nil })
+
+	var m Manifest
+	res, err := Plant(p, e.w, &m, e.save)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(res.Failures) != 1 || len(res.Failures[0].Left) != 1 || res.Failures[0].Left[0].Path != ".aws/sub" {
+		t.Fatalf("failures %+v", res.Failures)
+	}
+	if len(m.Baits) != 1 || !m.Baits[0].Incomplete || len(m.Baits[0].Entries) != 1 {
+		t.Fatalf("manifest %+v: the leftover must be recorded, marked incomplete", m.Baits)
+	}
+	if e.saves == 0 {
+		t.Error("the manifest with the leftover was never saved")
+	}
+	// Once the user's file is gone, remove deletes the leftover.
+	must(t, os.Remove(filepath.Join(e.home, ".aws", "sub", "user-file")))
+	rep, err := RemoveAll(e.w, &m, e.save)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(rep.Residue) != 0 || len(m.Baits) != 0 {
+		t.Errorf("residue %+v, manifest %+v", rep.Residue, m.Baits)
+	}
+	if _, err := os.Stat(filepath.Join(e.home, ".aws", "sub")); !os.IsNotExist(err) {
+		t.Errorf(".aws/sub still there: %v", err)
+	}
+}
+
+// TestPlantReportsLeftoversWhenTheManifestCantBeSaved is #79's other path:
+// the manifest save fails and removing the decoy again leaves something.
+func TestPlantReportsLeftoversWhenTheManifestCantBeSaved(t *testing.T) {
+	e := newOpsEnv(t)
+	cat := []Category{{Name: config.CategoryAWS, Severity: SeverityFreeze, Pick: PickAll, Decoys: []Decoy{
+		{Name: "one", Roots: []string{".aws"}, Generate: fileGen("sub/a")},
+	}}}
+	p := e.p
+	p.Catalog = cat
+	p.Categories = []config.Category{config.CategoryAWS}
+	failingSave := func(Manifest) error {
+		must(t, os.WriteFile(filepath.Join(e.home, ".aws", "sub", "user-file"), []byte("x"), 0o600))
+		return errors.New("disk full")
+	}
+	var m Manifest
+	_, err := Plant(p, e.w, &m, failingSave)
+	var rb *RollbackError
+	if !errors.As(err, &rb) {
+		t.Fatalf("got %v, want a RollbackError", err)
+	}
+	if !strings.Contains(err.Error(), "disk full") || !strings.Contains(err.Error(), "~/.aws/sub/") {
+		t.Errorf("error %q should give the cause and the leftover", err)
+	}
+	if _, err := os.Stat(filepath.Join(e.home, ".aws", "sub", "a")); !os.IsNotExist(err) {
+		t.Errorf("the bait file must still be removed: %v", err)
+	}
+}

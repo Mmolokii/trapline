@@ -6,6 +6,7 @@ import (
 	"bytes"
 	"crypto/sha256"
 	"encoding/hex"
+	"errors"
 	"io/fs"
 	"os"
 	"path/filepath"
@@ -397,5 +398,32 @@ func must(t *testing.T, err error) {
 	t.Helper()
 	if err != nil {
 		t.Fatal(err)
+	}
+}
+
+// TestWriteReportsWhatRollbackLeft is #79: on the real Mac, a rollback
+// couldn't remove a directory it had created and Write still reported a
+// clean failure. Here a file appears in a created directory before the
+// rollback, so the directory can't be removed; Write must say so.
+func TestWriteReportsWhatRollbackLeft(t *testing.T) {
+	w, home := newWriter(t)
+	must(t, os.MkdirAll(filepath.Join(home, "r"), 0o755))
+	must(t, os.Symlink(t.TempDir(), filepath.Join(home, "r", "bad"))) // the second file's parent: refused
+	beforeRollback = func() { must(t, os.WriteFile(filepath.Join(home, "r", "new", "user-file"), []byte("x"), 0o600)) }
+	t.Cleanup(func() { beforeRollback = nil })
+
+	_, err := w.Write(item("r", 0o700, "new/a", "bad/b"))
+	var rb *RollbackError
+	if !errors.As(err, &rb) {
+		t.Fatalf("got %v, want a RollbackError", err)
+	}
+	if len(rb.Left) != 1 || rb.Left[0].Path != "r/new" || !rb.Left[0].Dir {
+		t.Fatalf("left %+v, want r/new", rb.Left)
+	}
+	if !strings.Contains(err.Error(), "~/r/new") || !strings.Contains(err.Error(), "symbolic link") {
+		t.Errorf("error %q should name the leftover and the cause", err)
+	}
+	if _, err := os.Stat(filepath.Join(home, "r", "new", "a")); !os.IsNotExist(err) {
+		t.Errorf("the bait file itself must still be rolled back: %v", err)
 	}
 }

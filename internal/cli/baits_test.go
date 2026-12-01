@@ -322,3 +322,20 @@ func TestBaitsCommandWiring(t *testing.T) {
 		t.Logf("live config load: %v (fine on a machine without a config)", err)
 	}
 }
+
+func TestFailureDetailNeverClaimsACleanDiskWithLeftovers(t *testing.T) {
+	clean := failureDetail(bait.Failure{Err: errors.New("creating ~/x: operation not permitted")})
+	if !strings.Contains(clean, "nothing of it was left on disk") {
+		t.Errorf("clean failure: %q", clean)
+	}
+	rb := &bait.RollbackError{Err: errors.New("creating ~/x/y: operation not permitted"), Left: []bait.Entry{{Path: "x", Dir: true}}}
+	left := failureDetail(bait.Failure{Err: rb, Left: rb.Left})
+	if strings.Contains(left, "nothing of it was left") {
+		t.Errorf("claims a clean disk with a leftover: %q", left)
+	}
+	for _, want := range []string{"~/x/", "operation not permitted", "trapline baits remove"} {
+		if !strings.Contains(left, want) {
+			t.Errorf("%q should mention %q", left, want)
+		}
+	}
+}
