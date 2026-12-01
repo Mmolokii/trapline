@@ -42,7 +42,7 @@ func chromePath(t *testing.T) string {
 
 // referenceProfile starts the browser on a fresh profile, loads a page that
 // sets a persistent cookie, and waits for it to exit cleanly (--dump-dom).
-func referenceProfile(t *testing.T) string {
+func referenceProfile(t *testing.T, extra ...string) string {
 	t.Helper()
 	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {
 		http.SetCookie(w, &http.Cookie{Name: "ref", Value: "1", MaxAge: 86400, Path: "/"})
@@ -53,9 +53,11 @@ func referenceProfile(t *testing.T) string {
 	ctx, cancel := context.WithTimeout(context.Background(), 2*time.Minute)
 	defer cancel()
 	cmd := exec.CommandContext(ctx, chromePath(t), //nolint:gosec // the test's own browser path
-		"--headless=new", "--user-data-dir="+dir, "--use-mock-keychain",
-		"--no-first-run", "--no-default-browser-check", "--disable-sync",
-		"--dump-dom", srv.URL)
+		append([]string{
+			"--headless=new", "--user-data-dir=" + dir,
+			"--no-first-run", "--no-default-browser-check", "--disable-sync",
+			"--dump-dom", srv.URL,
+		}, extra...)...)
 	out, err := cmd.CombinedOutput()
 	if err != nil {
 		t.Fatalf("browser: %v\n%s", err, out)
@@ -152,8 +154,17 @@ func logRows(t *testing.T, path, query string) {
 	t.Logf("%s:\n%s", query, strings.Join(out, "\n"))
 }
 
-func TestChromeReference(t *testing.T) {
+// TestChromeReferenceKeychain records the encrypted-value prefix Chrome
+// writes with the login keychain ("Chrome Safe Storage"), as on a real Mac,
+// rather than the mock keychain the main reference run uses.
+func TestChromeReferenceKeychain(t *testing.T) {
 	dir := referenceProfile(t)
+	logRows(t, filepath.Join(dir, "Default", "Cookies"),
+		"SELECT host_key, hex(substr(encrypted_value, 1, 3)), length(encrypted_value) FROM cookies")
+}
+
+func TestChromeReference(t *testing.T) {
+	dir := referenceProfile(t, "--use-mock-keychain")
 	if v, err := exec.Command(chromePath(t), "--version").Output(); err == nil { //nolint:gosec // as above
 		t.Logf("browser: %s", strings.TrimSpace(string(v)))
 	}
