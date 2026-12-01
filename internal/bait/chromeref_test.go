@@ -165,6 +165,7 @@ func TestChromeReferenceKeychain(t *testing.T) {
 
 func TestChromeReference(t *testing.T) {
 	dir := referenceProfile(t, "--use-mock-keychain")
+	gen, _ := generatedProfile(t)
 	if v, err := exec.Command(chromePath(t), "--version").Output(); err == nil { //nolint:gosec // as above
 		t.Logf("browser: %s", strings.TrimSpace(string(v)))
 	}
@@ -179,6 +180,13 @@ func TestChromeReference(t *testing.T) {
 		info := inspectDB(t, p)
 		b, _ := json.MarshalIndent(info, "", "  ")
 		t.Logf("%s:\n%s", name, b)
+		// The decoy must still look like what this Chrome writes. A failure
+		// here means Chrome changed: record a new reference and update
+		// gen_browser_schema.go.
+		got := inspectDB(t, filepath.Join(gen, "Default", name))
+		if d := sameAsChrome(got, info); len(d) > 0 {
+			t.Errorf("decoy %s differs from this Chrome's in: %v", name, d)
+		}
 	}
 	logRows(t, filepath.Join(dir, "Default", "Cookies"),
 		"SELECT host_key, name, length(value), hex(substr(encrypted_value, 1, 3)), length(encrypted_value), creation_utc, expires_utc, is_secure, is_httponly, has_expires, is_persistent, priority, samesite, source_scheme, source_port, source_type, top_frame_site_key, has_cross_site_ancestor FROM cookies")

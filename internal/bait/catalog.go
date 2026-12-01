@@ -115,29 +115,39 @@ func Catalog() []Category {
 			Pick:     PickOne,
 			Decoys: []Decoy{
 				{
-					Name:  "brave",
-					App:   &App{Name: "Brave Browser", Bundles: []string{"Brave Browser.app"}, BundleIDs: []string{"com.brave.Browser"}},
-					Roots: []string{"Library/Application Support/BraveSoftware/Brave-Browser"},
+					Name:     "brave",
+					App:      &App{Name: "Brave Browser", Bundles: []string{"Brave Browser.app"}, BundleIDs: []string{"com.brave.Browser"}},
+					Roots:    []string{"Library/Application Support/BraveSoftware/Brave-Browser"},
+					DirMode:  0o700, // Chrome creates its user data folders 0700
+					Generate: GenerateChromiumProfile,
 				},
 				{
-					Name:  "vivaldi",
-					App:   &App{Name: "Vivaldi", Bundles: []string{"Vivaldi.app"}, BundleIDs: []string{"com.vivaldi.Vivaldi"}},
-					Roots: []string{"Library/Application Support/Vivaldi"},
+					Name:     "vivaldi",
+					App:      &App{Name: "Vivaldi", Bundles: []string{"Vivaldi.app"}, BundleIDs: []string{"com.vivaldi.Vivaldi"}},
+					Roots:    []string{"Library/Application Support/Vivaldi"},
+					DirMode:  0o700, // Chrome creates its user data folders 0700
+					Generate: GenerateChromiumProfile,
 				},
 				{
-					Name:  "opera",
-					App:   &App{Name: "Opera", Bundles: []string{"Opera.app"}, BundleIDs: []string{"com.operasoftware.Opera"}},
-					Roots: []string{"Library/Application Support/com.operasoftware.Opera"},
+					Name:     "opera",
+					App:      &App{Name: "Opera", Bundles: []string{"Opera.app"}, BundleIDs: []string{"com.operasoftware.Opera"}},
+					Roots:    []string{"Library/Application Support/com.operasoftware.Opera"},
+					DirMode:  0o700, // Chrome creates its user data folders 0700
+					Generate: GenerateChromiumProfile,
 				},
 				{
-					Name:  "edge",
-					App:   &App{Name: "Microsoft Edge", Bundles: []string{"Microsoft Edge.app"}, BundleIDs: []string{"com.microsoft.edgemac"}},
-					Roots: []string{"Library/Application Support/Microsoft Edge"},
+					Name:     "edge",
+					App:      &App{Name: "Microsoft Edge", Bundles: []string{"Microsoft Edge.app"}, BundleIDs: []string{"com.microsoft.edgemac"}},
+					Roots:    []string{"Library/Application Support/Microsoft Edge"},
+					DirMode:  0o700, // Chrome creates its user data folders 0700
+					Generate: GenerateChromiumProfile,
 				},
 				{
-					Name:  "chromium",
-					App:   &App{Name: "Chromium", Bundles: []string{"Chromium.app"}, BundleIDs: []string{"org.chromium.Chromium"}},
-					Roots: []string{"Library/Application Support/Chromium"},
+					Name:     "chromium",
+					App:      &App{Name: "Chromium", Bundles: []string{"Chromium.app"}, BundleIDs: []string{"org.chromium.Chromium"}},
+					Roots:    []string{"Library/Application Support/Chromium"},
+					DirMode:  0o700, // Chrome creates its user data folders 0700
+					Generate: GenerateChromiumProfile,
 				},
 			},
 		},
