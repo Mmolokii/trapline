@@ -59,12 +59,84 @@ type writeState struct {
 	fds     map[string]int // "." is home
 	created []Entry
 	newest  map[string]time.Time // created dir → newest file time below it
+	parents map[string]dirTimes  // pre-existing dir → its times before we touched it (#81)
 }
 
 func (s *writeState) close() {
 	for _, fd := range s.fds {
 		_ = unix.Close(fd)
 	}
+}
+
+// dirTimes are a directory's access and modification times (#81). Its
+// change time can't be set by anyone, so it shows when Trapline touched it.
+type dirTimes struct{ atime, mtime unix.Timespec }
+
+// snapshotTimes records dir's times (dir open as fd) unless already recorded.
+func snapshotTimes(saved map[string]dirTimes, fd int, dir string) error {
+	if _, ok := saved[dir]; ok {
+		return nil
+	}
+	var st unix.Stat_t
+	if err := unix.Fstat(fd, &st); err != nil {
+		return fmt.Errorf("reading the times of ~/%s: %w", dir, err)
+	}
+	saved[dir] = dirTimes{atime: st.Atim, mtime: st.Mtim}
+	return nil
+}
+
+// restoreTimes puts saved times back, through each directory's parent and
+// without following symlinks. dir "." is the home directory itself.
+func (w Writer) restoreTimes(saved map[string]dirTimes) error {
+	if len(saved) == 0 {
+		return nil
+	}
+	home, err := w.openHome()
+	if err != nil {
+		return err
+	}
+	defer func() { _ = unix.Close(home) }()
+	var errs []error
+	for dir, t := range saved {
+		var pfd int
+		var name string
+		if dir == "." {
+			pfd, err = unix.Open(filepath.Dir(w.Home), dirFlags, 0)
+			if err != nil {
+				errs = append(errs, fmt.Errorf("putting back the times of the home directory: %w", err))
+				continue
+			}
+			name = filepath.Base(w.Home)
+		} else {
+			var outcome Outcome
+			pfd, outcome, err = openParent(home, dir)
+			if pfd < 0 {
+				if err == nil {
+					err = fmt.Errorf("%v on the way", outcome)
+				}
+				errs = append(errs, fmt.Errorf("putting back the times of ~/%s: %w", dir, err))
+				continue
+			}
+			name = path.Base(dir)
+		}
+		if err := unix.UtimesNanoAt(pfd, name, []unix.Timespec{t.atime, t.mtime}, unix.AT_SYMLINK_NOFOLLOW); err != nil {
+			errs = append(errs, fmt.Errorf("putting back the times of ~/%s: %w", dir, err))
+		}
+		if pfd != home {
+			_ = unix.Close(pfd)
+		}
+	}
+	return errors.Join(errs...)
+}
+
+// keepTimes records the times of dir (open as fd) before Trapline first
+// adds an entry to it, if Trapline didn't create it, so they can be put back
+// (#81).
+func (s *writeState) keepTimes(fd int, dir string) error {
+	if _, ours := s.newest[dir]; ours {
+		return nil
+	}
+	return snapshotTimes(s.parents, fd, dir)
 }
 
 // dir returns an open descriptor for rel (relative to home), creating it and
@@ -97,6 +169,9 @@ func (s *writeState) dir(rel string) (int, error) {
 }
 
 func (s *writeState) mkdir(pfd int, name, rel string) (int, error) {
+	if err := s.keepTimes(pfd, path.Dir(rel)); err != nil {
+		return -1, err
+	}
 	if err := unix.Mkdirat(pfd, name, 0o700); err != nil {
 		return -1, fmt.Errorf("creating ~/%s: %w", rel, err)
 	}
@@ -135,6 +210,9 @@ func (s *writeState) file(f File) error {
 		return err
 	}
 	name := path.Base(rel)
+	if err := s.keepTimes(dfd, dirRel); err != nil {
+		return err
+	}
 	fd, err := unix.Openat(dfd, name, fileFlags, 0o600)
 	if errors.Is(err, unix.EEXIST) {
 		return fmt.Errorf("~/%s already exists, and baits never overwrite (ADR 0007 rule 1)", rel)
@@ -203,14 +281,23 @@ func (w Writer) Write(it Item) ([]Entry, error) {
 	if err != nil {
 		return nil, err
 	}
-	s := &writeState{w: w, it: it, fds: map[string]int{".": home}, newest: map[string]time.Time{}}
+	s := &writeState{w: w, it: it, fds: map[string]int{".": home}, newest: map[string]time.Time{}, parents: map[string]dirTimes{}}
 	created, err := s.run()
 	s.close()
+	if err == nil {
+		// Put back the times of folders that existed before: a folder dated
+		// today would date the bait (#81). If that fails, roll back.
+		err = w.restoreTimes(s.parents)
+	}
 	if err != nil {
 		if beforeRollback != nil {
 			beforeRollback()
 		}
-		if left := leftovers(w.Remove(created)); len(left) > 0 {
+		left := leftovers(w.Remove(created))
+		if rerr := w.restoreTimes(s.parents); rerr != nil {
+			err = errors.Join(err, rerr)
+		}
+		if len(left) > 0 {
 			return nil, &RollbackError{Err: err, Left: left}
 		}
 		return nil, err
@@ -264,13 +351,30 @@ func (w Writer) Remove(entries []Entry) []RemoveResult {
 		return results
 	}
 	defer func() { _ = unix.Close(home) }()
+	ours := map[string]bool{}
+	for _, e := range entries {
+		ours[e.Path] = true
+	}
+	parents := map[string]dirTimes{}
 	for i := len(entries) - 1; i >= 0; i-- {
-		results[i].Outcome, results[i].Err = w.removeOne(home, entries[i])
+		results[i].Outcome, results[i].Err = w.removeOne(home, entries[i], ours, parents)
+	}
+	// Put back the times of the folders that held removed entries and that
+	// Trapline didn't create (#81). A failure is reported on the entries
+	// removed from that folder.
+	for dir, t := range parents {
+		if err := w.restoreTimes(map[string]dirTimes{dir: t}); err != nil {
+			for i := range results {
+				if r := &results[i]; path.Dir(r.Entry.Path) == dir && r.Err == nil {
+					r.Err = err
+				}
+			}
+		}
 	}
 	return results
 }
 
-func (w Writer) removeOne(home int, e Entry) (Outcome, error) {
+func (w Writer) removeOne(home int, e Entry, ours map[string]bool, parents map[string]dirTimes) (Outcome, error) {
 	if !cleanRel(e.Path) {
 		return Failed, fmt.Errorf("entry path %q is not inside the home directory", e.Path)
 	}
@@ -294,6 +398,11 @@ func (w Writer) removeOne(home int, e Entry) (Outcome, error) {
 	isDir := st.Mode&unix.S_IFMT == unix.S_IFDIR
 	if st.Ino != e.Inode || devOf(&st) != e.Dev || isDir != e.Dir {
 		return Changed, nil
+	}
+	if parent := path.Dir(e.Path); !ours[parent] {
+		if err := snapshotTimes(parents, pfd, parent); err != nil {
+			return Failed, err
+		}
 	}
 	flags := 0
 	if e.Dir {

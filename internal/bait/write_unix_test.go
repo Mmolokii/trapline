@@ -15,6 +15,9 @@ import (
 	"strings"
 	"syscall"
 	"testing"
+	"time"
+
+	"golang.org/x/sys/unix"
 
 	"github.com/Mmolokii/trapline/internal/config"
 )
@@ -425,5 +428,82 @@ func TestWriteReportsWhatRollbackLeft(t *testing.T) {
 	}
 	if _, err := os.Stat(filepath.Join(home, "r", "new", "a")); !os.IsNotExist(err) {
 		t.Errorf("the bait file itself must still be rolled back: %v", err)
+	}
+}
+
+// oldTimes gives dir distinctive old times with nanoseconds, and returns them.
+func oldTimes(t *testing.T, dir string, sec int64) (atime, mtime time.Time) {
+	t.Helper()
+	atime, mtime = time.Unix(sec, 111111111), time.Unix(sec+60, 222222222)
+	must(t, os.Chtimes(dir, atime, mtime))
+	return atime, mtime
+}
+
+// checkTimes fails unless dir still has exactly the given times.
+func checkTimes(t *testing.T, what, dir string, atime, mtime time.Time) {
+	t.Helper()
+	var st unix.Stat_t
+	must(t, unix.Lstat(dir, &st))
+	gotA := time.Unix(st.Atim.Unix())
+	gotM := time.Unix(st.Mtim.Unix())
+	if !gotM.Equal(mtime) || !gotA.Equal(atime) {
+		t.Errorf("%s: %s times are atime %v mtime %v, want %v and %v", what, dir, gotA, gotM, atime, mtime)
+	}
+}
+
+// TestWriteAndRemoveKeepExistingParentTimes is #81: adding a decoy to an
+// existing folder (or creating a folder in the home) must not leave today's
+// date on that folder, while planted or after removal.
+func TestWriteAndRemoveKeepExistingParentTimes(t *testing.T) {
+	w, home := newWriter(t)
+	ex := filepath.Join(home, ".ssh")
+	must(t, os.Mkdir(ex, 0o700))
+	exA, exM := oldTimes(t, ex, 1_600_000_000)
+	homeA, homeM := oldTimes(t, home, 1_500_000_000)
+
+	sshEntries, err := w.Write(item(".ssh", 0o700, "id_ed25519_work", "id_ed25519_work.pub"))
+	must(t, err)
+	awsEntries, err := w.Write(item(".aws", 0o755, "credentials.bak")) // creates ~/.aws in the home
+	must(t, err)
+	checkTimes(t, "after planting into it", ex, exA, exM)
+	checkTimes(t, "after creating a folder in it", home, homeA, homeM)
+
+	for _, r := range append(w.Remove(sshEntries), w.Remove(awsEntries)...) {
+		if r.Outcome != Removed || r.Err != nil {
+			t.Errorf("%s: %v %v", r.Entry.Path, r.Outcome, r.Err)
+		}
+	}
+	checkTimes(t, "after removing from it", ex, exA, exM)
+	checkTimes(t, "after removing a folder from it", home, homeA, homeM)
+}
+
+func TestWriteRollbackKeepsExistingParentTimes(t *testing.T) {
+	w, home := newWriter(t)
+	ex := filepath.Join(home, "r")
+	must(t, os.Mkdir(ex, 0o755))
+	must(t, os.Symlink(t.TempDir(), filepath.Join(ex, "bad")))
+	exA, exM := oldTimes(t, ex, 1_600_000_000)
+	if _, err := w.Write(item("r", 0o700, "a", "bad/b")); err == nil {
+		t.Fatal("write through a symlink succeeded")
+	}
+	checkTimes(t, "after a rolled-back write", ex, exA, exM)
+}
+
+// TestRestoreTimesReportsFailures: putting a folder's times back can fail
+// (the folder was replaced or removed); that is reported, never hidden (#81).
+func TestRestoreTimesReportsFailures(t *testing.T) {
+	w, home := newWriter(t)
+	must(t, os.Symlink(t.TempDir(), filepath.Join(home, "link")))
+	ts := dirTimes{atime: unix.NsecToTimespec(1), mtime: unix.NsecToTimespec(2)}
+	err := w.restoreTimes(map[string]dirTimes{"gone/sub": ts, "link/sub": ts})
+	if err == nil || !strings.Contains(err.Error(), "~/gone/sub") || !strings.Contains(err.Error(), "~/link/sub") {
+		t.Errorf("got %v, want both folders reported", err)
+	}
+	if err := w.restoreTimes(nil); err != nil {
+		t.Errorf("nothing to restore: %v", err)
+	}
+	bad := Writer{Home: "relative/home"}
+	if err := bad.restoreTimes(map[string]dirTimes{".": ts}); err == nil {
+		t.Error("a bad home was accepted")
 	}
 }
