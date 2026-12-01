@@ -1,0 +1,45 @@
+name: Browser reference
+
+# Records what a real Chromium-family browser writes into a new, empty
+# profile (#16): files, modes, and each database's header, schema and meta
+# rows. The browser decoy is compared against this, never against anyone's
+# real profile. GitHub's macOS runners have Google Chrome preinstalled.
+#
+# Not a required check: a browser update can change the schema, and that is
+# a reason to update the decoy, not to block unrelated PRs.
+
+on:
+  pull_request:
+    paths:
+      - "internal/bait/chromeref_test.go"
+      - "internal/bait/dbinfo_test.go"
+      - "internal/bait/gen_browser*.go"
+      - ".github/workflows/browser-reference.yml"
+  workflow_dispatch:
+  schedule:
+    - cron: "17 6 1 * *" # monthly
+
+permissions:
+  contents: read
+
+concurrency:
+  group: browser-reference-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  chrome:
+    name: Chrome reference profile
+    runs-on: macos-15
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+
+      - uses: actions/setup-go@d8cbb8045d7f43706b9177cceb36c1f91a6644d5 # v7.1.0
+        with:
+          go-version-file: go.mod
+          cache: false
+
+      - name: Record and compare a fresh Chrome profile
+        run: go test -tags chromeref -run 'Chrome' -count=1 -v ./internal/bait/

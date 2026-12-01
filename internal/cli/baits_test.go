@@ -74,7 +74,7 @@ func TestBaitsPlantListRemove(t *testing.T) {
 		t.Fatalf("plant: %v\n%s", err, out.String())
 	}
 	text := out.String()
-	for _, want := range []string{"Planting for " + home, "planted", "aws-credentials", "ssh-key", "dotenv", "~/.ssh/id_ed25519_", "~/Developer/", "exodus.wallet/seed.seco", "~/.electrum/wallets/default_wallet", "skipped", "no generator yet", "Self-check: 5 decoy(s)", "all intact."} {
+	for _, want := range []string{"Planting for " + home, "planted", "aws-credentials", "ssh-key", "dotenv", "~/.ssh/id_ed25519_", "~/Developer/", "exodus.wallet/seed.seco", "~/.electrum/wallets/default_wallet", "skipped", "Default/Login Data", "not chosen: one decoy per category", "Self-check: 6 decoy(s)", "all intact."} {
 		if !strings.Contains(text, want) {
 			t.Errorf("plant output missing %q:\n%s", want, text)
 		}
@@ -140,7 +140,7 @@ func TestBaitsDryRunWritesNothing(t *testing.T) {
 	if err := runBaitsPlant(&out, deps, true); err != nil {
 		t.Fatalf("dry run: %v\n%s", err, out.String())
 	}
-	for _, want := range []string{"Dry run", "Nothing is written", "would plant", "aws-credentials", "skipped", "no generator yet"} {
+	for _, want := range []string{"Dry run", "Nothing is written", "would plant", "aws-credentials", "skipped", "not chosen: one decoy per category"} {
 		if !strings.Contains(out.String(), want) {
 			t.Errorf("dry run missing %q:\n%s", want, out.String())
 		}
