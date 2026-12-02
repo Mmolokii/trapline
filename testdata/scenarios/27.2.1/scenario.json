@@ -1,0 +1,189 @@
+{
+  "macos": "27.2.1",
+  "build": "26B131",
+  "trapline_cdhash": "e153a3f7233b7b50c691f099a0ed37421f8c4b83",
+  "baits": [
+    {
+      "path": "/Users/user/Library/Application Support/Exodus/exodus.wallet/seed.seco",
+      "dev": 16777232,
+      "inode": 9725300,
+      "category": "wallet",
+      "decoy": "exodus",
+      "severity": "freeze"
+    },
+    {
+      "path": "/Users/user/Library/Application Support/Exodus/exodus.wallet/info.seco",
+      "dev": 16777232,
+      "inode": 9725301,
+      "category": "wallet",
+      "decoy": "exodus",
+      "severity": "freeze"
+    },
+    {
+      "path": "/Users/user/Library/Application Support/Exodus/exodus.wallet/storage.seco",
+      "dev": 16777232,
+      "inode": 9725302,
+      "category": "wallet",
+      "decoy": "exodus",
+      "severity": "freeze"
+    },
+    {
+      "path": "/Users/user/.electrum/wallets/default_wallet",
+      "dev": 16777232,
+      "inode": 9725306,
+      "category": "wallet",
+      "decoy": "electrum",
+      "severity": "freeze"
+    },
+    {
+      "path": "/Users/user/Library/Application Support/Microsoft Edge/Local State",
+      "dev": 16777232,
+      "inode": 9725309,
+      "category": "browser",
+      "decoy": "edge",
+      "severity": "freeze"
+    },
+    {
+      "path": "/Users/user/Library/Application Support/Microsoft Edge/Default/Login Data",
+      "dev": 16777232,
+      "inode": 9725311,
+      "category": "browser",
+      "decoy": "edge",
+      "severity": "freeze"
+    },
+    {
+      "path": "/Users/user/Library/Application Support/Microsoft Edge/Default/Cookies",
+      "dev": 16777232,
+      "inode": 9725312,
+      "category": "browser",
+      "decoy": "edge",
+      "severity": "freeze"
+    },
+    {
+      "path": "/Users/user/Library/Application Support/Microsoft Edge/Default/Web Data",
+      "dev": 16777232,
+      "inode": 9725313,
+      "category": "browser",
+      "decoy": "edge",
+      "severity": "freeze"
+    },
+    {
+      "path": "/Users/user/.aws/credentials.bak",
+      "dev": 16777232,
+      "inode": 9725316,
+      "category": "aws",
+      "decoy": "aws-credentials",
+      "severity": "freeze"
+    },
+    {
+      "path": "/Users/user/.ssh/id_ed25519_work",
+      "dev": 16777232,
+      "inode": 9725318,
+      "category": "ssh",
+      "decoy": "ssh-key",
+      "severity": "freeze"
+    },
+    {
+      "path": "/Users/user/.ssh/id_ed25519_work.pub",
+      "dev": 16777232,
+      "inode": 9725319,
+      "category": "ssh",
+      "decoy": "ssh-key",
+      "severity": "freeze"
+    },
+    {
+      "path": "/Users/user/Developer/invoice-service/.env",
+      "dev": 16777232,
+      "inode": 9725322,
+      "category": "env",
+      "decoy": "dotenv",
+      "severity": "alert"
+    }
+  ],
+  "cases": [
+    {
+      "case": "plant",
+      "decoy": "",
+      "bait": "",
+      "start": "2026-12-02T07:59:11.841794Z",
+      "end": "2026-12-02T07:59:42.427314Z"
+    },
+    {
+      "case": "cat",
+      "decoy": "exodus",
+      "bait": "/Users/user/Library/Application Support/Exodus/exodus.wallet/seed.seco",
+      "start": "2026-12-02T07:59:42.786415Z",
+      "end": "2026-12-02T07:59:43.855395Z"
+    },
+    {
+      "case": "python-open",
+      "decoy": "edge",
+      "bait": "/Users/user/Library/Application Support/Microsoft Edge/Default/Login Data",
+      "start": "2026-12-02T07:59:43.886370Z",
+      "end": "2026-12-02T07:59:44.968197Z"
+    },
+    {
+      "case": "hardlink-then-open",
+      "decoy": "electrum",
+      "bait": "/Users/user/.electrum/wallets/default_wallet",
+      "start": "2026-12-02T07:59:45.005557Z",
+      "end": "2026-12-02T07:59:46.061665Z"
+    },
+    {
+      "case": "rename-then-open",
+      "decoy": "aws-credentials",
+      "bait": "/Users/user/.aws/credentials.bak",
+      "start": "2026-12-02T07:59:46.090612Z",
+      "end": "2026-12-02T07:59:47.174822Z"
+    },
+    {
+      "case": "clone",
+      "decoy": "ssh-key",
+      "bait": "/Users/user/.ssh/id_ed25519_work",
+      "start": "2026-12-02T07:59:47.209523Z",
+      "end": "2026-12-02T07:59:48.270977Z"
+    },
+    {
+      "case": "copyfile",
+      "decoy": "ssh-key",
+      "bait": "/Users/user/.ssh/id_ed25519_work.pub",
+      "start": "2026-12-02T07:59:48.408037Z",
+      "end": "2026-12-02T07:59:49.797584Z"
+    },
+    {
+      "case": "ditto-parent",
+      "decoy": "exodus",
+      "bait": "/Users/user/Library/Application Support/Exodus/exodus.wallet/seed.seco",
+      "start": "2026-12-02T07:59:49.827374Z",
+      "end": "2026-12-02T07:59:50.871762Z"
+    },
+    {
+      "case": "zip-parent",
+      "decoy": "edge",
+      "bait": "/Users/user/Library/Application Support/Microsoft Edge/Default/Login Data",
+      "start": "2026-12-02T07:59:50.900939Z",
+      "end": "2026-12-02T07:59:51.945483Z"
+    },
+    {
+      "case": "quicklook-preview",
+      "decoy": "dotenv",
+      "bait": "/Users/user/Developer/invoice-service/.env",
+      "start": "2026-12-02T07:59:51.973014Z",
+      "end": "2026-12-02T07:59:58.079807Z"
+    },
+    {
+      "case": "truncate",
+      "decoy": "dotenv",
+      "bait": "/Users/user/Developer/invoice-service/.env",
+      "start": "2026-12-02T07:59:58.109827Z",
+      "end": "2026-12-02T07:59:59.193548Z"
+    },
+    {
+      "case": "unlink",
+      "decoy": "ssh-key",
+      "bait": "/Users/user/.ssh/id_ed25519_work.pub",
+      "start": "2026-12-02T07:59:59.223963Z",
+      "end": "2026-12-02T08:00:00.299012Z"
+    }
+  ]
+}
