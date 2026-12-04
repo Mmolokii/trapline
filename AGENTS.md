@@ -48,6 +48,7 @@ Test files: `*_test.go` (unit, no OS side effects, run everywhere), `*_darwin_te
 | `internal/version` | Build metadata set by `-ldflags` |
 | `internal/…` | Planned packages (event, source, detect, policy, respond, bait, audit, ipc, notify, config, daemon, platform/darwin): see [BUILD_PROMPT §4](docs/BUILD_PROMPT.md#4-project-structure) |
 | `testdata/eslogger/<macos>/` | Recorded, scrubbed eslogger output per macOS version (M1) |
+| `testdata/scenarios/<macos>/` | Recorded, scrubbed detection scenarios against real baits: the edge-case matrix (#24) |
 | `scripts/` | Pipeline scripts |
 | `tools/` | Development tools with their own tests (`covercheck`) |
 | `docs/adr/` | Decisions |
