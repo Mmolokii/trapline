@@ -185,7 +185,7 @@ func (s *writeState) mkdir(pfd int, name, rel string) (int, error) {
 		return -1, fmt.Errorf("~/%s: %w", rel, err)
 	}
 	// Record it before anything else can fail, so rollback removes it.
-	s.created = append(s.created, Entry{Path: rel, Dir: true, Dev: devOf(&st), Inode: st.Ino})
+	s.created = append(s.created, Entry{Path: rel, Dir: true, Dev: devOf(&st), Inode: st.Ino, Birth: birthOf(&st)})
 	s.newest[rel] = time.Time{}
 	if int(st.Uid) != unix.Geteuid() {
 		_ = unix.Close(fd)
@@ -226,7 +226,8 @@ func (s *writeState) file(f File) error {
 		return fmt.Errorf("~/%s: %w", rel, err)
 	}
 	sum := sha256.Sum256(f.Content)
-	s.created = append(s.created, Entry{Path: rel, Dev: devOf(&st), Inode: st.Ino, SHA256: hex.EncodeToString(sum[:])})
+	idx := len(s.created)
+	s.created = append(s.created, Entry{Path: rel, Dev: devOf(&st), Inode: st.Ino, Birth: birthOf(&st), SHA256: hex.EncodeToString(sum[:])})
 	for b := f.Content; len(b) > 0; {
 		n, err := unix.Write(fd, b)
 		if err != nil {
@@ -245,6 +246,9 @@ func (s *writeState) file(f File) error {
 	}
 	if err := setTimes(dfd, name, f.ModTime); err != nil {
 		return fmt.Errorf("setting times on ~/%s: %w", rel, err)
+	}
+	if err := s.rereadBirth(fd, idx); err != nil {
+		return err
 	}
 	for d := dirRel; d != "."; d = path.Dir(d) {
 		if t, ok := s.newest[d]; ok && f.ModTime.After(t) {
@@ -332,8 +336,75 @@ func (s *writeState) run() ([]Entry, error) {
 		if err := setTimes(s.fds[path.Dir(e.Path)], path.Base(e.Path), t); err != nil {
 			return s.created, fmt.Errorf("setting times on ~/%s: %w", e.Path, err)
 		}
+		if err := s.rereadBirth(s.fds[e.Path], i); err != nil {
+			return s.created, err
+		}
 	}
 	return s.created, nil
+}
+
+// rereadBirth records created[i]'s birth time again through its open
+// descriptor: setting a time earlier than the birth time moves the birth
+// time on APFS. The inode must still be the one recorded.
+func (s *writeState) rereadBirth(fd, i int) error {
+	e := &s.created[i]
+	var st unix.Stat_t
+	if err := unix.Fstat(fd, &st); err != nil {
+		return fmt.Errorf("~/%s: %w", e.Path, err)
+	}
+	if st.Ino != e.Inode {
+		return fmt.Errorf("~/%s changed while it was being created", e.Path)
+	}
+	e.Birth = birthOf(&st)
+	return nil
+}
+
+// match is how what's at an entry's path now compares with the entry.
+type match int
+
+const (
+	// notOurs: verified to be something else (another type or inode, or
+	// the same inode with another birth time: a reused inode).
+	notOurs match = iota
+	// ours: same type and inode, and the same birth time, or a directory
+	// from a manifest without birth times.
+	ours
+	// byContent: a file from a manifest without birth times with the
+	// recorded inode. Only its content hash can tell.
+	byContent
+)
+
+// identify compares st (from lstat of the entry's path) with e (#91). The
+// device number isn't compared: macOS renumbers volumes across restarts,
+// and the path already says which volume to look on.
+func identify(st *unix.Stat_t, e Entry) match {
+	typ := st.Mode & unix.S_IFMT
+	if (e.Dir && typ != unix.S_IFDIR) || (!e.Dir && typ != unix.S_IFREG) || st.Ino != e.Inode {
+		return notOurs
+	}
+	switch {
+	case e.Birth != 0 && birthOf(st) != e.Birth:
+		return notOurs
+	case e.Birth == 0 && !e.Dir:
+		return byContent
+	}
+	return ours
+}
+
+// hashAt returns the hex SHA-256 of name in dirfd, without following a
+// symlink or blocking on a FIFO swapped in.
+func hashAt(dirfd int, name, rel string) (string, error) {
+	fd, err := unix.Openat(dirfd, name, unix.O_RDONLY|unix.O_NOFOLLOW|unix.O_CLOEXEC|unix.O_NONBLOCK, 0)
+	if err != nil {
+		return "", fmt.Errorf("opening ~/%s: %w", rel, err)
+	}
+	f := os.NewFile(uintptr(fd), rel)
+	defer func() { _ = f.Close() }()
+	h := sha256.New()
+	if _, err := io.Copy(h, f); err != nil {
+		return "", fmt.Errorf("reading ~/%s: %w", rel, err)
+	}
+	return hex.EncodeToString(h.Sum(nil)), nil
 }
 
 // Remove deletes entries, last created first, and reports what happened to
@@ -395,9 +466,17 @@ func (w Writer) removeOne(home int, e Entry, ours map[string]bool, parents map[s
 		}
 		return Failed, fmt.Errorf("~/%s: %w", e.Path, err)
 	}
-	isDir := st.Mode&unix.S_IFMT == unix.S_IFDIR
-	if st.Ino != e.Inode || devOf(&st) != e.Dev || isDir != e.Dir {
+	switch identify(&st, e) {
+	case notOurs:
 		return Changed, nil
+	case byContent:
+		sum, err := hashAt(pfd, name, e.Path)
+		if err != nil {
+			return Failed, err
+		}
+		if sum != e.SHA256 {
+			return NotVerified, nil
+		}
 	}
 	if parent := path.Dir(e.Path); !ours[parent] {
 		if err := snapshotTimes(parents, pfd, parent); err != nil {
@@ -467,25 +546,25 @@ func (w Writer) Check(entries []Entry) []CheckResult {
 	}
 	defer func() { _ = unix.Close(home) }()
 	for i, e := range entries {
-		st, err := checkOne(home, e)
-		results[i] = CheckResult{Entry: e, State: st, Err: err}
+		st, dev, err := checkOne(home, e)
+		results[i] = CheckResult{Entry: e, State: st, Dev: dev, Err: err}
 	}
 	return results
 }
 
-func checkOne(home int, e Entry) (State, error) {
+func checkOne(home int, e Entry) (State, uint64, error) {
 	if !cleanRel(e.Path) {
-		return Unchecked, fmt.Errorf("entry path %q is not inside the home directory", e.Path)
+		return Unchecked, 0, fmt.Errorf("entry path %q is not inside the home directory", e.Path)
 	}
 	pfd, outcome, err := openParent(home, e.Path)
 	if pfd < 0 {
 		switch outcome {
 		case Missing:
-			return Absent, nil
+			return Absent, 0, nil
 		case Changed:
-			return Replaced, nil
+			return Replaced, 0, nil
 		default:
-			return Unchecked, err
+			return Unchecked, 0, err
 		}
 	}
 	defer func() {
@@ -497,29 +576,25 @@ func checkOne(home int, e Entry) (State, error) {
 	var st unix.Stat_t
 	if err := unix.Fstatat(pfd, name, &st, unix.AT_SYMLINK_NOFOLLOW); err != nil {
 		if errors.Is(err, unix.ENOENT) {
-			return Absent, nil
+			return Absent, 0, nil
 		}
-		return Unchecked, fmt.Errorf("~/%s: %w", e.Path, err)
+		return Unchecked, 0, fmt.Errorf("~/%s: %w", e.Path, err)
 	}
-	isDir := st.Mode&unix.S_IFMT == unix.S_IFDIR
-	if st.Ino != e.Inode || devOf(&st) != e.Dev || isDir != e.Dir {
-		return Replaced, nil
+	id := identify(&st, e)
+	if id == notOurs {
+		return Replaced, 0, nil
 	}
 	if e.Dir {
-		return Intact, nil
+		return Intact, devOf(&st), nil
 	}
-	fd, err := unix.Openat(pfd, name, unix.O_RDONLY|unix.O_NOFOLLOW|unix.O_CLOEXEC|unix.O_NONBLOCK, 0)
-	if err != nil {
-		return Unchecked, fmt.Errorf("opening ~/%s: %w", e.Path, err)
+	sum, err := hashAt(pfd, name, e.Path)
+	switch {
+	case err != nil:
+		return Unchecked, 0, err
+	case sum == e.SHA256:
+		return Intact, devOf(&st), nil
+	case id == byContent:
+		return Unverified, 0, nil
 	}
-	f := os.NewFile(uintptr(fd), e.Path)
-	defer func() { _ = f.Close() }()
-	h := sha256.New()
-	if _, err := io.Copy(h, f); err != nil {
-		return Unchecked, fmt.Errorf("reading ~/%s: %w", e.Path, err)
-	}
-	if hex.EncodeToString(h.Sum(nil)) != e.SHA256 {
-		return Modified, nil
-	}
-	return Intact, nil
+	return Modified, devOf(&st), nil
 }

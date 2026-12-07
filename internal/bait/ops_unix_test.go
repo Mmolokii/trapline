@@ -336,13 +336,19 @@ func TestManifestSaveErrors(t *testing.T) {
 }
 
 func TestStateAndOutcomeStrings(t *testing.T) {
-	for s, want := range map[State]string{Intact: "intact", Modified: "modified", Absent: "missing", Replaced: "replaced", Unchecked: "unchecked"} {
+	for s, want := range map[State]string{Intact: "intact", Modified: "modified", Absent: "missing", Replaced: "replaced", Unchecked: "unchecked", Unverified: "unverified"} {
 		if s.String() != want {
 			t.Errorf("%d = %q", s, s.String())
 		}
 	}
-	if !Intact.Ours() || !Modified.Ours() || Absent.Ours() || Replaced.Ours() {
+	if !Intact.Ours() || !Modified.Ours() || Absent.Ours() || Replaced.Ours() || Unverified.Ours() {
 		t.Error("Ours")
+	}
+	if !Unchecked.Unresolved() || !Unverified.Unresolved() || Replaced.Unresolved() || Absent.Unresolved() {
+		t.Error("Unresolved")
+	}
+	if NotVerified.String() != "unverified" {
+		t.Errorf("NotVerified = %q", NotVerified)
 	}
 	b, _ := json.Marshal(Entry{Path: "a", Dir: true})
 	if string(b) != `{"path":"a","dir":true,"dev":0,"inode":0}` {
