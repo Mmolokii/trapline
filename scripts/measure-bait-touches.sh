@@ -23,20 +23,25 @@
 #   3. after [hours], or Ctrl-C, removes every decoy
 #   4. records the Mac's sleep periods in that window (`pmset -g log`), so
 #      the summary says how much of the day was actually observed
-#   5. writes the summary to /private/tmp/trapline-touches-summary.json and
-#      deletes the raw capture
+#   5. writes the summary to ~/Library/Caches/trapline-measure/summary.json
+#      and deletes the raw capture
 set -euo pipefail
 
 hours=${1:-24}
 repo=$(cd "$(dirname "$0")/.." && pwd)
 bin="$repo/bin/trapline"
-meta=$(mktemp -d /private/tmp/trapline-touches.XXXXXX)
-summary=/private/tmp/trapline-touches-summary.json
+# Not /private/tmp: macOS empties it on restart, and a restart during the
+# run must not lose what was captured so far. Deleted after summarising.
+store="$HOME/Library/Caches/trapline-measure"
+mkdir -p "$store"
+meta=$(mktemp -d "$store/run.XXXXXX")
+summary="$store/summary.json"
 manifest="/Library/Application Support/Trapline/manifest.json"
 
 planted=''
 events_pid=''
 cleanup() {
+  if [[ -n "${keepalive:-}" ]]; then kill "$keepalive" 2>/dev/null || true; fi
   if [[ -n "$events_pid" ]] && sudo kill -0 "$events_pid" 2>/dev/null; then sudo kill -TERM "$events_pid"; sleep 2; fi
   if [[ -n "$planted" ]]; then
     echo; echo "== removing the decoys"
@@ -49,6 +54,11 @@ trap 'echo; echo "stopping early"; stop=1' INT TERM
 
 [[ -x "$bin" ]] || { echo "build first: make build" >&2; exit 1; }
 sudo -v
+# Keep sudo's credentials fresh for the whole run: the cleanup a day later
+# needs sudo, and the cached password expires after five minutes. (The first
+# run of this script sat at a password prompt instead of removing the decoys.)
+while sleep 60; do sudo -n -v 2>/dev/null || exit; kill -0 $$ 2>/dev/null || exit; done &
+keepalive=$!
 if sudo test -s "$manifest" && sudo grep -q '"decoy"' "$manifest"; then
   echo "baits are already planted; run 'sudo trapline baits remove' first" >&2
   exit 1
