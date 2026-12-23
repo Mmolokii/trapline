@@ -15,7 +15,8 @@ set -euo pipefail
 
 store="$HOME/Library/Caches/trapline-restart-check"
 manifest="/Library/Application Support/Trapline/manifest.json"
-boot() { sysctl -n kern.boottime | sed -E 's/.*sec = ([0-9]+).*/\1/'; }
+# A new ID every boot; kern.boottime can shift when the clock is adjusted.
+boot() { sysctl -n kern.bootsessionuuid; }
 dev() { stat -f %d "$HOME"; }
 
 case "${1:-}" in
