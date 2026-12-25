@@ -24,7 +24,7 @@ _Last updated: 2026-12-24_ · **Build mode** (no learner tasks)
 **Done**
 - Name chosen: **Trapline** (BUILD_PROMPT §0.1 explains why not Tripwire or Snare)
 - Plan written: `docs/BUILD_PROMPT.md` (architecture, features by version, structure, stack, milestones, challenges, docs plan, positioning)
-- Go 1.27.4 module `github.com/Mmolokii/trapline`, Cobra CLI with `trapline version` (100% covered)
+- Go 1.27.5 module `github.com/Mmolokii/trapline`, Cobra CLI with `trapline version` (100% covered)
 - Makefile with `build`, `test` (race + 80% coverage gate), `lint` (golangci-lint 2.15.0, pinned), `mod-check`, `vuln`, `workflows`, `zizmor`, `release-check`, `ci`
 - `scripts/ci-local.sh` runs the `run:` lines of `ci.yml` in order, so CI and local can't drift
 - govulncheck and actionlint pinned as Go tools in `go.mod`
