@@ -24,8 +24,9 @@ import (
 //   - The deny list is checked again (rule 2).
 //   - On any failure, everything created for the decoy so far is removed.
 //
-// Remove deletes recorded entries only if the dev/inode still match, and
-// directories only if empty (rule 5). It never follows a symlink either.
+// Remove deletes recorded entries only if their identity still matches (see
+// Entry), and directories only if empty (rule 5). It never follows a symlink
+// either.
 type Writer struct {
 	// Home is the user's home directory (absolute, not a symlink).
 	Home string
@@ -39,10 +40,16 @@ type Entry struct {
 	Path string `json:"path"`
 	// Dir is true for a directory.
 	Dir bool `json:"dir,omitempty"`
-	// Dev and Inode identify it; Dev uses the same encoding as event.File
-	// (the dev_t bit pattern as uint32), so the matcher can index it.
-	Dev   uint64 `json:"dev"`
+	// Dev is the device number when it was created, in event.File's
+	// encoding (the dev_t bit pattern as uint32). It's only a record: macOS
+	// renumbers volumes across restarts (#91), so it never decides identity.
+	Dev uint64 `json:"dev"`
+	// Inode and Birth identify it, on whatever volume holds Path now. Birth
+	// is its birth time in nanoseconds since 1970, read after Trapline set
+	// its times (back-dating moves it). Zero means the entry predates #91:
+	// a directory is then identified by inode, a file by inode and SHA256.
 	Inode uint64 `json:"inode"`
+	Birth int64  `json:"birth,omitempty"`
 	// SHA256 is the content hash of a file, hex-encoded.
 	SHA256 string `json:"sha256,omitempty"`
 }
@@ -63,6 +70,10 @@ const (
 	NotEmpty
 	// Failed means an error stopped the check or the removal.
 	Failed
+	// NotVerified means a file from a manifest without birth times has the
+	// recorded inode but not the recorded content, so it can't be told apart
+	// from someone else's file on a reused inode; it was left alone.
+	NotVerified
 )
 
 func (o Outcome) String() string {
@@ -75,6 +86,8 @@ func (o Outcome) String() string {
 		return "changed"
 	case NotEmpty:
 		return "not empty"
+	case NotVerified:
+		return "unverified"
 	default:
 		return "failed"
 	}
@@ -104,6 +117,11 @@ const (
 	Replaced
 	// Unchecked means an error stopped the check.
 	Unchecked
+	// Unverified means a file from a manifest without birth times has the
+	// recorded inode but other content: it may be the bait, edited, or
+	// someone else's file on a reused inode. Remove leaves it alone and
+	// RemoveAll keeps it in the manifest.
+	Unverified
 )
 
 func (s State) String() string {
@@ -116,6 +134,8 @@ func (s State) String() string {
 		return "missing"
 	case Replaced:
 		return "replaced"
+	case Unverified:
+		return "unverified"
 	default:
 		return "unchecked"
 	}
@@ -125,11 +145,18 @@ func (s State) String() string {
 // residue check after remove counts it.
 func (s State) Ours() bool { return s == Intact || s == Modified }
 
+// Unresolved reports whether the check couldn't tell what's at the path, so
+// the entry must stay in the manifest.
+func (s State) Unresolved() bool { return s == Unchecked || s == Unverified }
+
 // CheckResult is the state of one entry.
 type CheckResult struct {
 	Entry Entry
 	State State
-	Err   error
+	// Dev is the device number of the volume holding the entry now, in
+	// event.File's encoding, when State is Ours: the matcher indexes it.
+	Dev uint64
+	Err error
 }
 
 // RollbackError is a failed Write whose rollback couldn't remove everything

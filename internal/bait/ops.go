@@ -89,7 +89,9 @@ type RemoveReport struct {
 
 // RemoveAll removes every planted entry, then checks every manifest path
 // again (without following symlinks) for anything of ours that remains. The
-// manifest keeps only what remains, so a later remove can retry it.
+// manifest keeps what remains and anything it couldn't account for, so a
+// later remove can retry it; it forgets only entries that are gone or
+// verified to be something else.
 func RemoveAll(w Writer, m *Manifest, save func(Manifest) error) (RemoveReport, error) {
 	if m.Home != "" && m.Home != w.Home {
 		return RemoveReport{}, fmt.Errorf("baits are planted for %s, not %s", m.Home, w.Home)
@@ -98,7 +100,7 @@ func RemoveAll(w Writer, m *Manifest, save func(Manifest) error) (RemoveReport, 
 	rep := RemoveReport{Results: w.Remove(entries)}
 	remaining := map[Entry]bool{}
 	for _, c := range w.Check(entries) {
-		if c.State.Ours() || c.State == Unchecked {
+		if c.State.Ours() || c.State.Unresolved() {
 			rep.Residue = append(rep.Residue, c)
 			remaining[c.Entry] = true
 		}

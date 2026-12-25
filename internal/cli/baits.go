@@ -356,6 +356,8 @@ func runBaitsRemove(w io.Writer, deps baitsDeps) error {
 			line += "\t(something else is there now; left alone)"
 		case bait.NotEmpty:
 			line += "\t(holds files Trapline didn't create; left alone)"
+		case bait.NotVerified:
+			line += "\t(recorded before Trapline kept creation times, and its content changed, so it can't be confirmed as Trapline's; left alone)"
 		case bait.Failed:
 			line += fmt.Sprintf("\t(%v)", r.Err)
 		}
@@ -372,11 +374,11 @@ func runBaitsRemove(w io.Writer, deps baitsDeps) error {
 		fmt.Fprintln(w, ", nothing Trapline created is left.")
 		return nil
 	}
-	fmt.Fprintf(w, ", %d still there:\n", len(rep.Residue))
+	fmt.Fprintf(w, ", %d still there or unconfirmed:\n", len(rep.Residue))
 	for _, r := range rep.Residue {
 		fmt.Fprintf(w, "  %s (%s)\n", tilde(r.Entry.Path), r.State)
 	}
-	return fmt.Errorf("%d path(s) Trapline created are still there; they stay in the manifest so remove can retry", len(rep.Residue))
+	return fmt.Errorf("%d path(s) Trapline created are still there or couldn't be confirmed; they stay in the manifest so remove can retry", len(rep.Residue))
 }
 
 // failureDetail explains a failed decoy, and says the disk is clean only when
