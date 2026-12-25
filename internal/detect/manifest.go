@@ -10,21 +10,33 @@ import (
 // Directories aren't watched: listing a decoy's folder isn't touching a
 // bait, and Spotlight and Finder do it constantly. Leftovers of a failed
 // plant (#79) are still Trapline's files, so their files are watched too.
-func FromManifest(m bait.Manifest) []Bait {
+//
+// checks is a fresh bait.Writer.Check of the manifest's entries. A bait is
+// indexed by inode only if its check verified it as Trapline's, and with the
+// device number the check found: macOS renumbers volumes across restarts, so
+// the recorded one may name another volume now (#91). Any other bait is
+// watched by path only.
+func FromManifest(m bait.Manifest, checks []bait.CheckResult) []Bait {
+	now := make(map[bait.Entry]bait.CheckResult, len(checks))
+	for _, c := range checks {
+		now[c.Entry] = c
+	}
 	var out []Bait
 	for _, p := range m.Baits {
 		for _, e := range p.Entries {
 			if e.Dir || m.Home == "" {
 				continue
 			}
-			out = append(out, Bait{
+			b := Bait{
 				Path:     path.Join(m.Home, e.Path),
-				Dev:      e.Dev,
-				Inode:    e.Inode,
 				Category: string(p.Category),
 				Decoy:    p.Decoy,
 				Severity: string(p.Severity),
-			})
+			}
+			if c, ok := now[e]; ok && c.State.Ours() {
+				b.Dev, b.Inode = c.Dev, e.Inode
+			}
+			out = append(out, b)
 		}
 	}
 	return out
