@@ -120,8 +120,7 @@ func TestDaemonFreezesRecordsAndAnswers(t *testing.T) {
 		t.Errorf("status: %+v", st)
 	}
 
-	second := deps
-	if err := runDaemon(ctx, &bytes.Buffer{}, second); !errors.Is(err, ipc.ErrRunning) {
+	if err := runDaemon(ctx, &bytes.Buffer{}, deps); !errors.Is(err, ipc.ErrRunning) {
 		t.Errorf("a second daemon: %v", err)
 	}
 
@@ -141,6 +140,17 @@ func TestDaemonFreezesRecordsAndAnswers(t *testing.T) {
 	}
 	if _, err := os.Lstat(deps.socket.Path); !errors.Is(err, os.ErrNotExist) {
 		t.Errorf("the socket is still there: %v", err)
+	}
+
+	// Started again, it knows what is still frozen.
+	ctx, cancel = context.WithCancel(t.Context())
+	defer cancel()
+	var second bytes.Buffer
+	go func() { done <- runDaemon(ctx, &second, deps) }()
+	<-handles
+	cancel()
+	if err := <-done; err != nil || !strings.Contains(second.String(), "still frozen since before the restart") {
+		t.Errorf("after a restart: %v\n%s", err, second.String())
 	}
 }
 

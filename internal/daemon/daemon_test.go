@@ -640,3 +640,29 @@ func TestShutdownWaitsForAnswers(t *testing.T) {
 		}
 	})
 }
+
+// A daemon that restarts still notices when someone wakes what it froze.
+func TestRemembersFrozenProcesses(t *testing.T) {
+	victim, woken, gone, waker := thief(10), thief(11), thief(12), thief(20)
+	platform := &fakeOS{procs: map[int]*respond.Live{}}
+	platform.add(victim, woken, waker)
+	_ = platform.Suspend(10)
+	var before []audit.Record
+	for _, p := range []event.Process{victim, woken, gone} {
+		o := respond.Outcome{Action: "freeze", Status: respond.StatusDone, Method: respond.MethodSuspend, Process: p, At: time.Now().Add(-time.Hour)}
+		before = append(before, audit.NewAction(detect.Incident{ID: fmt.Sprint("incident", p.PID)}, o))
+	}
+	r := start(t, func(o *Options) {
+		o.Platform, o.Frozen, o.Config.FreezeScope = platform, before, config.FreezeProcess
+	})
+	r.emit(event.Event{Time: time.Now(), Op: event.OpSignal, Signal: 19, Process: waker, Target: &victim})
+	within(t, "the incident", func() bool { return r.Status().Incidents == 1 })
+	_ = r.stop()
+	if recs := r.audit.all(); len(recs) == 0 || recs[0].Detection.Related != "incident10" || !platform.frozen(20) {
+		t.Errorf("records: %+v", recs)
+	}
+	log := r.log.String()
+	if !strings.Contains(log, "was woken while") || strings.Count(log, "still frozen since") != 1 || strings.Contains(log, "incident12") {
+		t.Errorf("log: %s", log)
+	}
+}

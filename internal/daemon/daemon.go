@@ -17,6 +17,7 @@ package daemon
 
 import (
 	"context"
+	"errors"
 	"fmt"
 	"log/slog"
 	"net"
@@ -78,6 +79,8 @@ type Options struct {
 	Self         *policy.Self
 	Notarization policy.NotarizationChecker
 	Audit        Recorder
+	// Frozen are the freezes from before a restart (audit.Files.Frozen).
+	Frozen []audit.Record
 	// Listener is where clients connect, and Access says what each may do.
 	Listener net.Listener
 	Access   func(uid int) (ipc.Access, error)
@@ -130,6 +133,7 @@ func (d *Daemon) Run(ctx context.Context) error {
 	ctx, cancel := context.WithCancel(ctx)
 	defer cancel()
 	d.reload()
+	d.restore()
 	src, err := d.o.Source(ctx, d.prefilter.Keep, d.match)
 	if err != nil {
 		if d.o.Listener != nil {
@@ -284,6 +288,22 @@ func (d *Daemon) record(r audit.Record) {
 	d.count(func(s *state) { s.auditErr = err })
 	if err != nil {
 		d.log.Error("couldn't write to the audit log", "id", r.ID, "kind", r.Kind, "err", err)
+	}
+}
+
+// restore remembers the processes that an earlier daemon froze and that are
+// still frozen.
+func (d *Daemon) restore() {
+	for _, r := range d.o.Frozen {
+		err := d.responder.Restore(r.Process, r.Action.Method, r.ID, r.Time)
+		switch {
+		case err == nil:
+			d.log.Info("still frozen since before the restart", "pid", r.Process.PID, "id", r.ID)
+		case errors.Is(err, respond.ErrRunning):
+			d.log.Warn("a process that Trapline froze was woken while the daemon wasn't running", "pid", r.Process.PID, "id", r.ID)
+		case !errors.Is(err, detect.ErrNoProcess):
+			d.log.Error("couldn't tell whether a process is still frozen", "pid", r.Process.PID, "id", r.ID, "err", err)
+		}
 	}
 }
 
