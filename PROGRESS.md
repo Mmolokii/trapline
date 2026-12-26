@@ -12,7 +12,7 @@ _Last updated: 2026-12-26_ · **Build mode** (no learner tasks)
 | M1 · Event source | ✅ Done (#10 closes it) |
 | M2 · Bait engine | ✅ Done (closing real-Mac run, 2026-12-01) |
 | M3 · Detection | 🟡 In progress |
-| M4 · Response | ⚪ Not started |
+| M4 · Response | 🟡 In progress |
 | M5 · Daemon, IPC and CLI | ⚪ Not started |
 | M5.5 · Dogfood week | ⚪ Not started |
 | M6 · Alerts and UX | ⚪ Not started |
