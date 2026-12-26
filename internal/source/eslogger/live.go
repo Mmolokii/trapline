@@ -9,6 +9,7 @@ import (
 	"io"
 	"log/slog"
 	"os/exec"
+	"runtime/debug"
 	"strings"
 	"sync"
 	"time"
@@ -50,6 +51,10 @@ type Config struct {
 	// Keep, if set, sees every raw line before it's decoded and returns
 	// false to drop it cheaply. This is where the prefilter goes (#8).
 	Keep func(line []byte) bool
+	// Handle, if set, sees every decoded event before the next line goes to
+	// Keep, so it can change what Keep looks for. It returns whether to
+	// deliver the event on the Events channel too.
+	Handle func(e event.Event) bool
 	// Logger receives lifecycle logs (starts, exits, restart gaps). Default:
 	// slog.Default().
 	Logger *slog.Logger
@@ -397,7 +402,7 @@ func (s *Source) readLines(ctx context.Context, r io.Reader) {
 		if n := seq.lost(line); n > 0 { // before the prefilter discards the line
 			s.lost(n)
 		}
-		s.handleLine(ctx, bytes.TrimRight(line, "\r\n"))
+		s.guardLine(ctx, bytes.TrimRight(line, "\r\n"))
 		if err != nil {
 			return
 		}
@@ -429,6 +434,17 @@ func (s *Source) lost(n uint64) {
 	}
 }
 
+// guardLine handles a line. A panic costs that line, not the daemon.
+func (s *Source) guardLine(ctx context.Context, line []byte) {
+	defer func() {
+		if p := recover(); p != nil {
+			s.drop("a panic while decoding")
+			s.log.Error("recovered from a panic; this line was dropped", "panic", fmt.Sprint(p), "stack", string(debug.Stack()))
+		}
+	}()
+	s.handleLine(ctx, line)
+}
+
 func (s *Source) handleLine(ctx context.Context, line []byte) {
 	if len(line) == 0 {
 		return
@@ -447,6 +463,12 @@ func (s *Source) handleLine(ctx context.Context, line []byte) {
 	s.seq++
 	e.Seq = s.seq
 	s.mu.Unlock()
+	if s.cfg.Handle != nil && !s.cfg.Handle(e) {
+		s.mu.Lock()
+		s.health.Delivered++
+		s.mu.Unlock()
+		return
+	}
 	select {
 	case s.events <- e:
 		s.mu.Lock()

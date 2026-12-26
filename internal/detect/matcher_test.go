@@ -220,3 +220,26 @@ func TestKindString(t *testing.T) {
 		}
 	}
 }
+
+func TestReplaceKeepsCopiesOfBaitsStillPlanted(t *testing.T) {
+	kept, gone, fresh := Bait{Path: "/h/kept", Dev: 1, Inode: 1}, Bait{Path: "/h/gone", Dev: 1, Inode: 2}, Bait{Path: "/h/new", Dev: 1, Inode: 3}
+	m := New([]Bait{kept, gone})
+	for _, b := range []Bait{kept, gone} {
+		for _, dst := range []string{b.Path + "-copy", "/h/new"} {
+			m.Match(event.Event{Op: event.OpClone, File: event.File{Path: b.Path}, DestPath: dst})
+		}
+	}
+	m.Replace([]Bait{kept, fresh})
+	if got := m.Needles(); !slices.Equal(got, []string{"/h/kept", "/h/kept-copy", "/h/new"}) || m.Derivatives() != 1 {
+		t.Errorf("needles %v, %d derivatives", got, m.Derivatives())
+	}
+	open := func(path string, ino uint64) []Hit {
+		return m.Match(event.Event{Op: event.OpOpen, File: event.File{Path: path, Dev: 1, Inode: ino}})
+	}
+	if h := open("/h/new", 0); len(h) != 1 || h[0].Bait.Origin != "" {
+		t.Errorf("a path that is a bait now still counts as a copy: %+v", h)
+	}
+	if len(open("/h/kept-copy", 0)) != 1 || len(open("/x", 3)) != 1 || len(open("/x", 2)) != 0 {
+		t.Error("the wrong files are watched")
+	}
+}
