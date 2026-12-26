@@ -180,6 +180,7 @@ M2's definition of done is met: five categories planted on a real Mac, remove le
 ## M5 status
 
 **Done**
+- **#121**: `trapline status` says PROTECTED or NOT PROTECTED and why, without root; `--json` for scripts
 - **#34**: `trapline doctor` says why Trapline isn't protecting the Mac and how to fix it, including Full Disk Access that was granted to an older build
 - **#32**: `sudo trapline install` and `uninstall` (`internal/install`).
   - **Only root can change what runs as root**: every folder on the way is checked, and the program is a copy.

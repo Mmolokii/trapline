@@ -42,15 +42,21 @@ func liveInstallDeps() installDeps {
 		installer: install.Installer{Paths: paths, Launchd: darwin.NewLaunchd()},
 		manifest:  bait.DefaultManifestPath,
 		baits:     liveBaitsDeps(),
-		status: func(ctx context.Context) (st daemon.Status, err error) {
-			c, err := socket.Dial(ctx)
-			if err != nil {
-				return st, err
-			}
-			defer func() { _ = c.Close() }()
-			return st, c.Call(ctx, daemon.MethodStatus, nil, &st)
-		},
-		wait: 15 * time.Second,
+		status:    askDaemon(socket),
+		wait:      15 * time.Second,
+	}
+}
+
+// askDaemon asks the daemon behind a socket for its status.
+func askDaemon(socket ipc.Socket) statusFunc {
+	return func(ctx context.Context) (st daemon.Status, err error) {
+		c, err := socket.Dial(ctx)
+		if err != nil {
+			return st, err
+		}
+		defer func() { _ = c.Close() }()
+		err = c.Call(ctx, daemon.MethodStatus, nil, &st)
+		return st, err
 	}
 }
 
