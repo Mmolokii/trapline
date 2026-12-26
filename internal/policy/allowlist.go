@@ -43,12 +43,17 @@ func (r Rule) Validate() error {
 		if b, err := hex.DecodeString(r.CDHash); err != nil || len(b) != 20 {
 			return fmt.Errorf("allowlist rule %s: cdhash %q isn't 40 hex digits", r.Name, r.CDHash)
 		}
+		if zeroHash(r.CDHash) {
+			return fmt.Errorf("allowlist rule %s: an all-zero cdhash would allow every unsigned program", r.Name)
+		}
 	case r.SigningID == "":
 		return fmt.Errorf("allowlist rule %s: needs a signing ID with a team ID or platform_binary, or a cdhash", r.Name)
 	case r.PlatformBinary && r.TeamID != "":
 		return fmt.Errorf("allowlist rule %s: platform binaries have no team ID", r.Name)
 	case !r.PlatformBinary && r.TeamID == "":
 		return fmt.Errorf("allowlist rule %s: a signing ID alone can be claimed by any ad-hoc signed binary; add a team ID or platform_binary", r.Name)
+	case IsInterpreter(r.SigningID):
+		return fmt.Errorf("allowlist rule %s: %s: %w", r.Name, r.SigningID, ErrInterpreter)
 	}
 	return nil
 }
@@ -81,8 +86,13 @@ func NewAllowlist(rules []Rule) (Allowlist, error) {
 	return Allowlist{rules: append([]Rule(nil), rules...)}, nil
 }
 
-// Allowed returns the first rule that allows p.
+// Allowed returns the first rule that allows p. No rule allows a shell or an
+// interpreter: Validate refuses one named by signing ID, and this check
+// covers a cdhash rule, which doesn't say what program it is for.
 func (a Allowlist) Allowed(p event.Process) (Rule, bool) {
+	if IsInterpreter(p.SigningID) {
+		return Rule{}, false
+	}
 	for _, r := range a.rules {
 		if r.Matches(p) {
 			return r, true

@@ -40,7 +40,7 @@ baits:
 | Key | Default | Allowed values | Meaning |
 |---|---|---|---|
 | `version` | `1` | `1` | Version of the file format. |
-| `mode` | `learning` | `learning`, `enforcing` | **learning** alerts on every touch of a bait. It freezes only code that is unsigned, ad-hoc signed or not notarized, so you can allow your legitimate tools first. **enforcing** responds according to each category's severity. Used from M4. |
+| `mode` | `learning` | `learning`, `enforcing` | **learning** alerts on every touch of a bait. It freezes only code that is unsigned, ad-hoc signed or not notarized, so you can allow your legitimate tools first. (The notarization check isn't built yet, [#100](https://github.com/Mmolokii/trapline/issues/100): code signed by a developer team is only alerted on until it is.) **enforcing** freezes anything not allowed. In both modes a category with severity `alert` (only `env`) never freezes anything. Used from M4. |
 | `learning_days` | `7` | 1–90 | How long after install learning mode lasts before Trapline suggests switching to enforcing. Used from M6. |
 | `freeze_scope` | `untrusted-ancestors` | `process`, `untrusted-ancestors` | **process** freezes only the process that touched the bait. **untrusted-ancestors** also freezes its parents that are neither Apple platform binaries nor allowlisted, stopping at the first platform binary (your shell or Terminal is never frozen). Used from M4. |
 | `baits` | | | Settings for the bait engine. |
