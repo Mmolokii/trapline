@@ -259,6 +259,7 @@ func TestMissingRequiredFields(t *testing.T) {
 		{"open", "process.audit_token"},
 		{"open", "process.audit_token.pid"},
 		{"open", "process.signing_id"},
+		{"open", "process.codesigning_flags"},
 		{"open", "process.executable"},
 		{"open", "process.executable.path"},
 		{"open", "event.open.fflag"},
@@ -279,6 +280,7 @@ func TestMissingRequiredFields(t *testing.T) {
 		{"signal", "event.signal.sig"},
 		{"signal", "event.signal.target"},
 		{"signal", "event.signal.target.audit_token"},
+		{"signal", "event.signal.target.codesigning_flags"},
 		{"proc_suspend_resume", "event.proc_suspend_resume.type"},
 		{"proc_suspend_resume", "event.proc_suspend_resume.target"},
 	}
@@ -304,6 +306,37 @@ func TestNullSigningIDIsMissing(t *testing.T) {
 	m["process"].(map[string]any)["signing_id"] = nil
 	if _, err := Decode(encode(t, m)); !errors.Is(err, ErrMissingField) {
 		t.Fatalf("null signing_id: err = %v", err)
+	}
+}
+
+func TestSignatureValid(t *testing.T) {
+	for _, tt := range []struct {
+		flags uint32
+		want  bool
+	}{
+		{0x26010801, true},  // recorded on a platform binary
+		{0x26010800, false}, // the same with CS_VALID cleared
+		{0x1, true},
+		{0x0, false}, // unsigned
+		{0xfffffffe, false},
+	} {
+		m := firstLine(t, "open")
+		m["process"].(map[string]any)["codesigning_flags"] = tt.flags
+		e, err := Decode(encode(t, m))
+		if err != nil {
+			t.Fatal(err)
+		}
+		if e.Process.SignatureValid != tt.want {
+			t.Errorf("flags %#x: SignatureValid = %v", tt.flags, e.Process.SignatureValid)
+		}
+	}
+}
+
+func TestNullCodesigningFlagsIsMissing(t *testing.T) {
+	m := firstLine(t, "open")
+	m["process"].(map[string]any)["codesigning_flags"] = nil
+	if _, err := Decode(encode(t, m)); !errors.Is(err, ErrMissingField) {
+		t.Fatalf("null codesigning_flags: err = %v", err)
 	}
 }
 

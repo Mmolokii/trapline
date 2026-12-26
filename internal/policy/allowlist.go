@@ -59,8 +59,12 @@ func (r Rule) Validate() error {
 }
 
 // Matches reports whether p is the program r allows. The executable path is
-// never consulted.
+// never consulted, and a process whose signature is no longer valid matches
+// nothing: its identity is that of the program before it was changed.
 func (r Rule) Matches(p event.Process) bool {
+	if !p.SignatureValid {
+		return false
+	}
 	if r.CDHash != "" { // non-empty, so an unsigned process can't match
 		return strings.EqualFold(p.CDHash, r.CDHash)
 	}

@@ -72,8 +72,8 @@ type Decision struct {
 //     notarized) and alerts on the rest;
 //   - enforcing mode freezes.
 //
-// It fails closed: a process whose signing fields are missing is neither
-// allowed nor trusted, and a mode or severity it doesn't know freezes.
+// It fails closed: a process whose signing fields are missing, or whose
+// signature is no longer valid, is neither allowed nor trusted, and a mode or severity it doesn't know freezes.
 func Decide(s Subject, mode config.Mode, allow Allowlist) Decision {
 	d := Decision{Mode: mode, Severity: s.Severity}
 	p := s.Process
@@ -108,9 +108,16 @@ func Decide(s Subject, mode config.Mode, allow Allowlist) Decision {
 		d.Reason = fmt.Sprintf("unknown mode %q, treated as enforcing", mode)
 	default:
 		d.Reason = "enforcing mode, and no allowlist rule matches"
+		if identified(p) && !p.SignatureValid {
+			d.Reason += " (" + invalidSignature + ")"
+		}
 	}
 	return d
 }
+
+// invalidSignature is the reason given for a process whose running code
+// doesn't match its signature.
+const invalidSignature = "its code signature is no longer valid"
 
 // identified reports whether the event carried a complete signing identity.
 // All signed code, ad-hoc included, has a signing ID and a cdhash, so
@@ -125,6 +132,8 @@ func untrusted(p event.Process, n Notarization) string {
 	switch {
 	case !identified(p):
 		return "it has no valid signing identity"
+	case !p.SignatureValid:
+		return invalidSignature
 	case p.PlatformBinary:
 		return ""
 	case p.TeamID == "":

@@ -13,15 +13,22 @@ import (
 const someHash = "abcdef0123456789abcdef0123456789abcdef01"
 
 func platform(id string) event.Process {
-	return event.Process{PID: 9, SigningID: id, PlatformBinary: true, CDHash: someHash}
+	return event.Process{PID: 9, SigningID: id, PlatformBinary: true, CDHash: someHash, SignatureValid: true}
 }
 
 func team(id string) event.Process {
-	return event.Process{PID: 9, SigningID: id, TeamID: "ABCDE12345", CDHash: someHash}
+	return event.Process{PID: 9, SigningID: id, TeamID: "ABCDE12345", CDHash: someHash, SignatureValid: true}
 }
 
 func adhoc(id string) event.Process {
-	return event.Process{PID: 9, SigningID: id, CDHash: someHash}
+	return event.Process{PID: 9, SigningID: id, CDHash: someHash, SignatureValid: true}
+}
+
+// tampered is p after the kernel found its code changed while running: the
+// identity stays, only the valid flag is cleared.
+func tampered(p event.Process) event.Process {
+	p.SignatureValid = false
+	return p
 }
 
 func mustAllow(t *testing.T, rules ...Rule) Allowlist {
@@ -61,6 +68,10 @@ func TestDecide(t *testing.T) {
 		{"ad-hoc, learning", learn, SeverityFreeze, adhoc("a.out"), NotarizationUnknown, ActionFreeze, "ad-hoc"},
 		{"ad-hoc claiming Apple's ID, learning", learn, SeverityFreeze, adhoc("com.apple.mds"), NotarizationUnknown, ActionFreeze, "ad-hoc"},
 		{"unsigned, learning", learn, SeverityFreeze, event.Process{PID: 9}, NotarizationUnknown, ActionFreeze, "no valid signing identity"},
+		{"tampered Spotlight, learning", learn, SeverityFreeze, tampered(platform("com.apple.mds")), NotarizationUnknown, ActionFreeze, "signature is no longer valid"},
+		{"tampered Spotlight, enforcing", enforce, SeverityFreeze, tampered(platform("com.apple.mds")), NotarizationUnknown, ActionFreeze, "signature is no longer valid"},
+		{"tampered user rule, learning", learn, SeverityFreeze, tampered(team("com.example.backup")), Notarized, ActionFreeze, "signature is no longer valid"},
+		{"tampered, alert category", enforce, SeverityAlert, tampered(platform("com.apple.mds")), NotarizationUnknown, ActionAlert, "alert only"},
 		// An alert-only category never freezes: Homebrew's rg is ad-hoc
 		// signed and reads .env files all day (#14).
 		{"ad-hoc, alert category, learning", learn, SeverityAlert, adhoc("rg"), NotarizationUnknown, ActionAlert, "alert only"},
@@ -103,6 +114,7 @@ func TestDecideFailsClosedWithoutSigningFields(t *testing.T) {
 		Rule{Name: "Backup", SigningID: "com.example.backup", TeamID: "ABCDE12345", Why: "w"},
 		Rule{Name: "Build", CDHash: someHash, Why: "w"})
 	drop := map[string]func(*event.Process){
+		"valid signature": func(p *event.Process) { p.SignatureValid = false },
 		"signing ID":      func(p *event.Process) { p.SigningID = "" },
 		"cdhash":          func(p *event.Process) { p.CDHash = "" },
 		"cdhash (zeroes)": func(p *event.Process) { p.CDHash = strings.Repeat("0", 40) },
