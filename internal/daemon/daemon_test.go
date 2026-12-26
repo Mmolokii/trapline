@@ -279,7 +279,11 @@ func TestRecordedAttacks(t *testing.T) {
 				return nil, err
 			}
 			return replay.Open(ctx, filepath.Join(dir, "events.jsonl"), replay.Options{Keep: keep, Handle: func(e event.Event) bool {
-				r0.add(e.Process) // it is still running when the daemon looks
+				// It is still running when the daemon looks. Add it once: the replay
+				// runs ahead, and adding it again would undo a freeze.
+				if _, err := r0.Inspect(e.Process.PID); err != nil {
+					r0.add(e.Process)
+				}
 				return handle(e)
 			}})
 		}
