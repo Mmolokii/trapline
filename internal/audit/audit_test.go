@@ -32,6 +32,7 @@ func incident(id string) detect.Incident {
 		Process:     event.Process{PID: 42, PIDVersion: 7, Executable: "/private/tmp/evil", SigningID: "a.out", SignatureValid: true},
 		Responsible: &detect.Ancestor{PID: 40, Name: "App"},
 		Ancestry:    []detect.Ancestor{{PID: 41, Name: "sh", Start: t0}},
+		Target:      &event.Process{PID: 39, PIDVersion: 2}, Related: "i0",
 	}
 }
 
@@ -116,7 +117,7 @@ func TestRecordsRoundTrip(t *testing.T) {
 		{
 			V: 1, Time: t0, Kind: KindDetection, ID: "i1", Category: "wallet", Decoy: "exodus", Bait: "/Users/test/seed.seco",
 			Process: inc.Process, Decision: &d,
-			Detection: &Detection{Kind: "copy", Op: "clone", DestPath: "/private/tmp/x", Origin: "/Users/test/origin", Responsible: inc.Responsible, Ancestry: inc.Ancestry},
+			Detection: &Detection{Kind: "copy", Op: "clone", DestPath: "/private/tmp/x", Origin: "/Users/test/origin", Responsible: inc.Responsible, Ancestry: inc.Ancestry, Target: inc.Target, Related: "i0"},
 		},
 		{
 			V: 1, Time: o.At, Kind: KindAction, ID: "i1", Category: "wallet", Decoy: "exodus", Bait: "/Users/test/seed.seco",

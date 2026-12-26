@@ -40,12 +40,13 @@ type Kind uint8
 
 // Kinds of touch.
 const (
-	KindRead    Kind = iota + 1 // opened, without writing
-	KindWrite                   // opened for writing, truncated, or modified
-	KindRemove                  // unlinked
-	KindMove                    // renamed away
-	KindCopy                    // hard-linked, cloned or copied
-	KindReplace                 // swapped (exchangedata) or overwritten by a rename, link or copy onto it
+	KindRead     Kind = iota + 1 // opened, without writing
+	KindWrite                    // opened for writing, truncated, or modified
+	KindRemove                   // unlinked
+	KindMove                     // renamed away
+	KindCopy                     // hard-linked, cloned or copied
+	KindReplace                  // swapped (exchangedata) or overwritten by a rename, link or copy onto it
+	KindUnfreeze                 // tried to wake a process Trapline froze; no file was touched
 )
 
 func (k Kind) String() string {
@@ -62,6 +63,8 @@ func (k Kind) String() string {
 		return "copy"
 	case KindReplace:
 		return "replace"
+	case KindUnfreeze:
+		return "unfreeze"
 	}
 	return fmt.Sprintf("Kind(%d)", uint8(k))
 }
@@ -77,6 +80,9 @@ type Hit struct {
 	// Untracked means the event made a derivative that isn't tracked,
 	// because MaxDerivatives was reached. The hit itself still counts.
 	Untracked bool
+	// Related is the incident the woken process was frozen for, for
+	// KindUnfreeze.
+	Related string
 }
 
 // MaxDerivatives bounds how many derivatives are tracked, so a process that
