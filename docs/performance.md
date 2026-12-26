@@ -53,6 +53,41 @@ From the kernel's timestamp on an open to the decoded event arriving in Trapline
 - Every freeze happens at least this long after the open, before Trapline does anything itself. Measured open-to-frozen time comes in M4 (#29); until then the README claims no freeze latency.
 - Running eslogger under a pty didn't help in the spike (ADR 0010). Ideas for shortening the idle delay without the native client are tracked in #65.
 
+## Freeze latency (M4, #29)
+
+> **Not measured yet.** The tool exists; the two runs below haven't been made. There are no results until this note is replaced by them.
+
+### Method
+
+`trapline debug measure-freeze` measures from the kernel's timestamp on an open to the moment the process that made it is confirmed frozen. It runs its trials (1,000 by default) one after another. In each one:
+
+1. The tool starts a shell process, which waits. It records the process's PID and pidversion, then pauses for 300 ms on average (jittered ±50%).
+2. The process opens and reads a probe file in a temporary directory the tool made. The file isn't a decoy and isn't in a decoy's location. The process then reports what it read and waits.
+3. The event takes the path a detection takes: eslogger, the prefilter, the decoder, the matcher, the enricher (with its parent-process lookups), the policy in enforcing mode, and the responder, which freezes the process and confirms that it stopped. The latency is the responder's confirmation time minus the event's kernel time.
+4. The tool kills the process and waits for it to go.
+
+- **Every trial is reported.** The report counts the processes frozen (by `pid_suspend` or by `SIGSTOP`), those that exited before the freeze, those whose event didn't arrive within 5 s, and failures with their reasons. The percentiles cover the frozen ones only, so read them together with those counts.
+- **Reading before the freeze.** The report counts how many processes had already reported the file's content when they were frozen. Endpoint Security's NOTIFY events can't hold an open back, so a freeze comes after the open. A process that had read the content but not yet reported it isn't counted, so the true number can be higher.
+- **Why the pause.** eslogger delivers in batches (see [Delivery latency](#delivery-latency)). Starting, freezing and killing a process causes events too, and an open right after them could go out with their batch and look faster than it is. The pause makes a run long: the pauses alone add up to five minutes for 1,000 trials.
+- **Load.** `--load-rate 2000` adds the same separate process as above. The report includes eslogger's line rate during the run, which shows whether the load was really there.
+- **Not covered:**
+  - Learning mode's [notarization check](#notarization-check-m4-100), which runs before the freeze for some programs.
+  - The daemon (M5), which isn't built yet.
+  - Freezing the offender's ancestors, which happens after the offender itself is frozen.
+  - Processes that are busy, or that exit straight after reading. The test process waits after its read.
+
+```bash
+sudo ./bin/trapline debug measure-freeze --trials 1000 --out freeze-idle.json
+```
+
+```bash
+sudo ./bin/trapline debug measure-freeze --trials 1000 --load-rate 2000 --out freeze-busy.json
+```
+
+### Results
+
+Not measured yet.
+
 ## Prefilter (M1, #8)
 
 The prefilter decides from an eslogger line's raw bytes whether it can concern a bait, so only those lines are decoded. The decision it records is in [ADR 0011](adr/0011-prefilter-single-pass-name-field-scan.md).
