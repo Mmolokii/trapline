@@ -564,12 +564,10 @@ func TestNotProtectedBeforeTheStart(t *testing.T) {
 // can't hold it up for long.
 func TestShutdown(t *testing.T) {
 	synctest.Test(t, func(t *testing.T) {
-		hang := make(chan struct{})
 		r := start(t, func(o *Options) {
 			o.Config.Mode = config.ModeLearning
 			o.Notarization = notarizer{make(chan policy.Notarization)}
 		})
-		defer close(hang)
 		const n = 100 // at 8 at a time and seconds each, far more than fits
 		for i := range n {
 			p := thief(1000 + i)
@@ -618,4 +616,27 @@ func TestTooManyCopiesAreLoggedOncePerIncident(t *testing.T) {
 	if c := strings.Count(r.log.String(), "too many copies"); c != 1 {
 		t.Errorf("logged %d times", c)
 	}
+}
+
+// A check that is under way when the shutdown starts still gets its answer.
+func TestShutdownWaitsForAnswers(t *testing.T) {
+	synctest.Test(t, func(t *testing.T) {
+		n := notarizer{make(chan policy.Notarization)}
+		r := start(t, func(o *Options) { o.Config.Mode, o.Notarization = config.ModeLearning, n })
+		p := thief(9)
+		p.TeamID, p.SigningID = "ABCDE12345", "com.example.app"
+		r.os.add(p)
+		r.emit(opens(p, seed))
+		synctest.Wait()
+		go func() {
+			time.Sleep(time.Second)
+			n.answer <- policy.NotNotarized
+		}()
+		if err := r.stop(); err != nil {
+			t.Fatal(err)
+		}
+		if !r.os.frozen(9) {
+			t.Error("the answer came in time, but it isn't frozen")
+		}
+	})
 }

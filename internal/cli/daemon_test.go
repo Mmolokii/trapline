@@ -201,3 +201,24 @@ func TestLiveDaemonDeps(t *testing.T) {
 		t.Error("a process that only claims the name is taken for Trapline")
 	}
 }
+
+// An unsigned build has no identity, so only its own process is known.
+func TestAnUnsignedDaemonKnowsItsOwnProcess(t *testing.T) {
+	me := event.Process{PID: os.Getpid(), PIDVersion: 7}
+	self, err := ownIdentity(unsigned{me: me})
+	if err != nil {
+		t.Fatal(err)
+	}
+	other := me
+	other.PIDVersion++
+	if !self.Is(me) || self.Is(other) {
+		t.Errorf("itself: %v, another process with its PID: %v", self.Is(me), self.Is(other))
+	}
+}
+
+type unsigned struct {
+	respond.Platform
+	me event.Process
+}
+
+func (u unsigned) Inspect(int) (respond.Live, error) { return respond.Live{Process: u.me}, nil }

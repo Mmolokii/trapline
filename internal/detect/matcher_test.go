@@ -224,7 +224,7 @@ func TestKindString(t *testing.T) {
 func TestReplaceKeepsCopiesOfBaitsStillPlanted(t *testing.T) {
 	kept, gone, fresh := Bait{Path: "/h/kept", Dev: 1, Inode: 1}, Bait{Path: "/h/gone", Dev: 1, Inode: 2}, Bait{Path: "/h/new", Dev: 1, Inode: 3}
 	m := New([]Bait{kept, gone})
-	for _, b := range []Bait{kept, gone} {
+	for _, b := range []Bait{gone, kept} {
 		for _, dst := range []string{b.Path + "-copy", "/h/new"} {
 			m.Match(event.Event{Op: event.OpClone, File: event.File{Path: b.Path}, DestPath: dst})
 		}
