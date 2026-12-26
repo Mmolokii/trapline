@@ -66,6 +66,10 @@ type Detection struct {
 	Origin      string            `json:"origin,omitempty"`
 	Responsible *detect.Ancestor  `json:"responsible,omitempty"`
 	Ancestry    []detect.Ancestor `json:"ancestry"`
+	// Target is the frozen process someone tried to wake, and Related the
+	// incident it was frozen for.
+	Target  *event.Process `json:"target,omitempty"`
+	Related string         `json:"related,omitempty"`
 }
 
 // Action is the part only an action has.
@@ -84,7 +88,7 @@ func NewDetection(inc detect.Incident, d policy.Decision) Record {
 	r.Time, r.Process, r.Decision = inc.Time, inc.Process, &d
 	r.Detection = &Detection{
 		Kind: inc.Kind, Op: inc.Op, DestPath: inc.DestPath, Origin: inc.Origin,
-		Responsible: inc.Responsible, Ancestry: inc.Ancestry,
+		Responsible: inc.Responsible, Ancestry: inc.Ancestry, Target: inc.Target, Related: inc.Related,
 	}
 	return r
 }
