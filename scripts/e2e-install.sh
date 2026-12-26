@@ -44,6 +44,9 @@ echo "== install"
 sudo ./bin/trapline install
 [ "$(stat -f '%Su:%Sg %Lp' "$support/bin/trapline")" = "root:wheel 755" ] || fail "the program's owner or mode"
 [ "$(stat -f '%Su:%Sg %Lp' "/Library/LaunchDaemons/$label.plist")" = "root:wheel 644" ] || fail "the job's owner or mode"
+# The runners' ~/.ssh is open to everyone, and Trapline rightly plants nothing
+# in such a folder.
+if [ -d "$HOME/.ssh" ]; then chmod 700 "$HOME/.ssh"; fi
 sudo ./bin/trapline baits plant
 within 20 "protection" protected
 status
