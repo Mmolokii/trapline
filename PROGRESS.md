@@ -132,6 +132,12 @@ M2's definition of done is met: five categories planted on a real Mac, remove le
   - **App Store apps** count as notarized; they aren't, so Word's widget would have been frozen.
   - **Online lookup.** 35 of 43 team-signed command-line programs on the test Mac looked un-notarized offline. For 31 of them Apple had a ticket, so an offline "no" is followed by one online lookup.
   - **Cost.** About 2 ms offline, 0.3–0.4 s when Apple is asked ([performance.md](docs/performance.md))
+- **#26**: the responder freezes, resumes and kills (`internal/respond`, `darwin.Control`). Nothing calls it until the daemon (M5).
+  - **Right process or nothing.** The PID and pidversion are checked before every action, and again after `pid_suspend`, which takes only a PID.
+  - **Confirmed.** A freeze counts once the task's suspend count shows it (the state in `ps` doesn't change), a kill once the process is gone.
+  - **Protected.** PID 0 and 1, Trapline's own processes and 29 critical Apple services are never frozen or killed.
+  - **Freeze scope.** The offender, then its ancestors up to the first platform binary or allowed program, each judged by the policy.
+  - **Live as root** (`make e2e-respond`) on macOS 27.2.1 with SIP enabled, and on the macOS 26 and 15 runners: `pid_suspend` froze the process, SIGCONT didn't wake it, resume did, and kill worked while frozen. Coverage 94.9%, 32 deliberate bugs caught
 
 ## M3 status
 

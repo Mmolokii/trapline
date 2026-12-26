@@ -31,7 +31,8 @@ make ci
 | Lint workflows (actionlint, pinned as a Go tool) | `make workflows` |
 | Workflow security audit | `make zizmor` |
 | Platform-neutral packages type-check on Linux and Windows | `make portable` |
-| Live tests against the real eslogger (asks for sudo) | `make e2e` |
+| Live tests against the real eslogger and process control (asks for sudo) | `make e2e` |
+| Only the live freeze, resume and kill test (sudo, no Full Disk Access) | `make e2e-respond` |
 | Validate GoReleaser config and build a snapshot | `make release-check` |
 | **The whole CI gate, locally** | `make ci` |
 
