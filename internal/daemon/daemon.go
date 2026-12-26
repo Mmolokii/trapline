@@ -65,11 +65,15 @@ type Recorder interface {
 }
 
 // Options are what the daemon runs on. Every field is needed, except
-// Notarization and Listener.
+// Build, GrantFile, Notarization, Frozen and Listener.
 type Options struct {
 	Version string
-	Config  config.Config
-	Allow   policy.Allowlist
+	// Build is the daemon's own code hash, and GrantFile is where it notes
+	// that this build could see events. Both can be empty.
+	Build     string
+	GrantFile string
+	Config    config.Config
+	Allow     policy.Allowlist
 	// Source starts the event source, with these as its Keep and Handle (see
 	// eslogger.Config).
 	Source       func(ctx context.Context, keep func(line []byte) bool, handle func(event.Event) bool) (source.Source, error)
@@ -132,6 +136,7 @@ func New(o Options) *Daemon {
 func (d *Daemon) Run(ctx context.Context) error {
 	ctx, cancel := context.WithCancel(ctx)
 	defer cancel()
+	d.loadGrant()
 	d.reload()
 	d.restore()
 	src, err := d.o.Source(ctx, d.prefilter.Keep, d.match)
@@ -314,6 +319,7 @@ func (d *Daemon) reloadLoop(ctx context.Context) {
 		select {
 		case <-t.C:
 			d.guard("reload", d.reload)
+			d.guard("grant", d.noteGrant)
 		case <-ctx.Done():
 			return
 		}

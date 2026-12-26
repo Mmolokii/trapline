@@ -70,7 +70,7 @@ type Installer struct {
 
 // ErrInsecure means someone other than the owner could change what the
 // daemon runs.
-var ErrInsecure = errors.New("not safe to install into")
+var ErrInsecure = errors.New("not safe")
 
 // Install copies the program and starts it as a daemon.
 func (in Installer) Install(program io.Reader) error {
@@ -185,20 +185,64 @@ func (in Installer) folder(path string) error {
 
 // trusted fails unless path is a real folder that only its owner can change,
 // and the owner is the installer's or root.
-func (in Installer) trusted(path string) error {
+func (in Installer) trusted(path string) error { return in.safe(path, unix.S_IFDIR, "folder") }
+
+// trustedFile is trusted for a file.
+func (in Installer) trustedFile(path string) error {
+	return in.safe(path, unix.S_IFREG, "regular file")
+}
+
+func (in Installer) safe(path string, kind uint32, name string) error {
 	var st unix.Stat_t
 	if err := unix.Lstat(path, &st); err != nil {
 		return &os.PathError{Op: "lstat", Path: path, Err: err}
 	}
 	switch {
-	case st.Mode&unix.S_IFMT != unix.S_IFDIR:
-		return fmt.Errorf("%w: %s is not a folder", ErrInsecure, path)
+	case uint32(st.Mode)&unix.S_IFMT != kind:
+		return fmt.Errorf("%w: %s is not a %s", ErrInsecure, path, name)
 	case int(st.Uid) != in.Owner && st.Uid != 0:
 		return fmt.Errorf("%w: %s belongs to uid %d", ErrInsecure, path, st.Uid)
 	case st.Mode&0o022 != 0:
 		return fmt.Errorf("%w: others can write to %s (mode %04o)", ErrInsecure, path, st.Mode&0o7777)
 	}
 	return nil
+}
+
+// Problem is something wrong with one installed path.
+type Problem struct {
+	Path string
+	// Err is fs.ErrNotExist if the path isn't there, and ErrInsecure if
+	// someone other than the owner can change it, or could have.
+	Err error
+	// Folder is true if it is about a folder.
+	Folder bool
+}
+
+// ErrDiffers means the launchd job isn't what this version writes.
+var ErrDiffers = errors.New("is not what this version of Trapline installs")
+
+// Check looks at what Install made and returns what is wrong with it. It
+// changes nothing, and needs no root.
+func (in Installer) Check() []Problem {
+	var out []Problem
+	add := func(path string, folder bool, err error) {
+		if err != nil {
+			out = append(out, Problem{Path: path, Err: err, Folder: folder})
+		}
+	}
+	for _, d := range []string{filepath.Dir(in.Support), in.Support, filepath.Dir(in.Program), filepath.Dir(in.Plist), filepath.Dir(in.Logs), in.Logs} {
+		add(d, true, in.trusted(d))
+	}
+	add(in.Program, false, in.trustedFile(in.Program))
+	err := in.trustedFile(in.Plist)
+	if err == nil {
+		var b []byte
+		if b, err = os.ReadFile(in.Plist); err == nil && !bytes.Equal(b, in.plist()) {
+			err = fmt.Errorf("%s %w", in.Plist, ErrDiffers)
+		}
+	}
+	add(in.Plist, false, err)
+	return out
 }
 
 // write puts a file at path in one step, so there is never half a file, and

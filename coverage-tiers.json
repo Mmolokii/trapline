@@ -32,6 +32,11 @@
       "why": "connects detection to freezing; a mistake here means a touch goes unnoticed"
     },
     {
+      "pattern": "internal/doctor/...",
+      "min": 90,
+      "why": "tells the user whether they are protected; a wrong answer is worse than none"
+    },
+    {
       "pattern": "internal/install/...",
       "min": 90,
       "why": "puts a program where launchd runs it as root (ADR 0004)"

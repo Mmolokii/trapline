@@ -194,7 +194,7 @@ func TestLiveDaemonDeps(t *testing.T) {
 	if d.manifestPath != bait.DefaultManifestPath || d.owner != 0 || d.socket != ipc.Default() || d.audit != audit.Default() {
 		t.Errorf("%+v", d)
 	}
-	self, err := ownIdentity(d.platform)
+	self, _, err := ownIdentity(d.platform)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -215,7 +215,7 @@ func TestLiveDaemonDeps(t *testing.T) {
 // An unsigned build has no identity, so only its own process is known.
 func TestAnUnsignedDaemonKnowsItsOwnProcess(t *testing.T) {
 	me := event.Process{PID: os.Getpid(), PIDVersion: 7}
-	self, err := ownIdentity(unsigned{me: me})
+	self, _, err := ownIdentity(unsigned{me: me})
 	if err != nil {
 		t.Fatal(err)
 	}
