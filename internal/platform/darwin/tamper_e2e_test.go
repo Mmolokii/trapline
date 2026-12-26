@@ -70,23 +70,31 @@ func TestE2ETamper(t *testing.T) {
 	}
 
 	for _, tc := range []struct {
-		how  string
-		want respond.Status // what the re-freeze found
+		how   string
+		works bool
 	}{
-		{"SIGCONT", respond.StatusAlready}, // no effect on pid_suspend
-		{"pid_resume", respond.StatusDone}, // works, for root
+		{"SIGCONT", false},   // no effect on pid_suspend
+		{"pid_resume", true}, // works, for root
 	} {
 		cmd := exec.CommandContext(t.Context(), os.Args[0], "-test.run=^TestWakeHelper$")
 		cmd.Env = append(os.Environ(), wakeHow+"="+tc.how, wakePID+"="+strconv.Itoa(victim.PID))
 		if err := cmd.Start(); err != nil {
 			t.Fatal(err)
 		}
-		t.Cleanup(func() { _ = unix.Kill(cmd.Process.Pid, unix.SIGKILL); _ = cmd.Wait() })
+		t.Cleanup(func() {
+			_ = unix.Kill(cmd.Process.Pid, unix.SIGKILL)
+			_ = c.Unsuspend(cmd.Process.Pid) // it is frozen by then
+			_ = cmd.Wait()
+		})
 
 		hit, o := awaitTamper(t, src, r)
-		if hit.Event.Process.PID != cmd.Process.Pid || hit.Related != "first" || o.Status != tc.want {
+		statusOK := o.Status == respond.StatusAlready || tc.works && o.Status == respond.StatusDone
+		if hit.Event.Process.PID != cmd.Process.Pid || hit.Related != "first" || !statusOK {
 			t.Fatalf("%s: hit %+v, outcome %+v", tc.how, hit, o)
 		}
+		// StatusAlready after pid_resume means the event came before its
+		// effect; the second look then freezes the process.
+		time.Sleep(100 * time.Millisecond)
 		if running() {
 			t.Fatalf("%s: the process runs", tc.how)
 		}
@@ -101,21 +109,28 @@ func TestE2ETamper(t *testing.T) {
 			o.Status, float64(o.At.Sub(inc.Time).Microseconds())/1000, d.Action, out[0].Status)
 	}
 
-	// Trapline's own resume isn't tampering.
-	if o := r.Resume(victim); o.Status != respond.StatusDone || !running() {
-		t.Fatalf("resume: %+v", o)
+	// Trapline's own pid_resume isn't tampering. It goes around the responder
+	// here, so that the process is still one it watches.
+	if err := c.Unsuspend(victim.PID); err != nil {
+		t.Fatal(err)
 	}
-	for timeout := time.After(2 * time.Second); ; {
+	for timeout := time.After(10 * time.Second); ; {
 		select {
-		case e := <-src.Events():
-			if h, _, ok := r.Tampered(e); ok {
-				t.Fatalf("Trapline's own resume counted: %+v", h)
+		case e, ok := <-src.Events():
+			if !ok {
+				t.Fatalf("source stopped: %+v", src.Health())
 			}
-			continue
+			if h, _, ok := r.Tampered(e); ok {
+				t.Fatalf("counted: %+v", h)
+			}
+			if e.Op != event.OpSuspendResume || e.Suspend != event.SuspendResume || e.Process.PID != os.Getpid() || e.Target.PID != victim.PID {
+				continue
+			}
+			t.Log("pid_resume by Trapline itself: seen, no incident")
+			return
 		case <-timeout:
-			t.Log("resume     by Trapline: no incident")
+			t.Fatal("no event for Trapline's own pid_resume")
 		}
-		break
 	}
 }
 

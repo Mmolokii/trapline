@@ -32,6 +32,7 @@ type proc struct {
 type fakeOS struct {
 	procs map[int]*proc
 	calls []string
+	looks int // calls of Inspect
 	// failures and surprises
 	suspendErr, signalErr, inspectErr error
 	suspendLies                       bool        // returns success, does nothing
@@ -42,6 +43,7 @@ type fakeOS struct {
 }
 
 func (f *fakeOS) Inspect(pid int) (Live, error) {
+	f.looks++
 	if f.inspectErr != nil {
 		return Live{}, f.inspectErr
 	}

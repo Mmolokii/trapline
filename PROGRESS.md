@@ -147,8 +147,10 @@ M2's definition of done is met: five categories planted on a real Mac, remove le
   - **Review before the PR** found that a rotation whose directory flush kept failing wiped the whole log. Fixed, with a test that fails every flush
 - **#28**: waking a process Trapline froze is an incident (threat model T3).
   - **What counts**: SIGCONT and `pid_resume` from anyone but Trapline, sent after the freeze. An unknown kind of `proc_suspend_resume` counts too.
-  - **Frozen again at once**, on every attempt, before deduplication. The outcome says whether the attempt worked.
+  - **Frozen again** if the attempt worked, for every attempt and before deduplication, with a second look 20 ms later because an event can arrive before its effect.
+  - **Watched until it's let go or gone**, also when a freeze or resume fails.
   - **Against the sender**: category `tamper`, tied to the first incident, then the normal policy and freeze. One incident per sender and frozen process within the dedupe window
+  - **Review before the PR** found six problems, among them that one failed freeze ended the watch and that attempts during a freeze were missed. All fixed, with tests. 34 deliberate bugs caught
 
 ## M3 status
 
