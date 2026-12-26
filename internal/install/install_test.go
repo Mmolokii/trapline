@@ -316,3 +316,36 @@ func TestDefault(t *testing.T) {
 		t.Errorf("%+v", p)
 	}
 }
+
+// A step that fails stops the rest, and says which one it was.
+func TestInstallStopsAtAFailingStep(t *testing.T) {
+	if os.Getuid() == 0 {
+		t.Skip("root may write anywhere")
+	}
+	for name, tc := range map[string]struct {
+		spoil func(in *Installer) error
+		want  string
+	}{
+		"no folder for the logs": {func(in *Installer) error { return os.Remove(filepath.Dir(in.Logs)) }, "lstat"},
+		"can't make a folder":    {func(in *Installer) error { return os.Chmod(filepath.Dir(in.Support), 0o555) }, "permission denied"},
+		"can't write the job":    {func(in *Installer) error { return os.Chmod(filepath.Dir(in.Plist), 0o555) }, "write the launchd job"},
+		"can't give it away":     {func(in *Installer) error { in.Group = 54321; return nil }, "operation not permitted"},
+	} {
+		t.Run(name, func(t *testing.T) {
+			in, l, _ := setup(t)
+			if err := tc.spoil(&in); err != nil {
+				t.Fatal(err)
+			}
+			t.Cleanup(func() { // so that the folder can be removed
+				_ = os.Chmod(filepath.Dir(in.Support), 0o755)
+				_ = os.Chmod(filepath.Dir(in.Plist), 0o755)
+			})
+			if err := in.Install(strings.NewReader("x")); err == nil || !strings.Contains(err.Error(), tc.want) {
+				t.Errorf("Install() = %v, want %q", err, tc.want)
+			}
+			if len(l.calls) != 0 {
+				t.Errorf("launchd: %v", l.calls)
+			}
+		})
+	}
+}
