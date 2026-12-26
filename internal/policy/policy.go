@@ -32,16 +32,17 @@ const (
 	SeverityFreeze Severity = "freeze"
 )
 
-// Notarization says whether Apple notarized a program. Events don't carry
-// it, so whoever builds the Subject has to look it up.
+// Notarization says whether Apple vouches for a program: it notarized it, or
+// distributed it through the App Store. Events don't carry it; DecideChecked
+// looks it up.
 type Notarization uint8
 
 const (
 	// NotarizationUnknown means it wasn't checked, or the check failed.
 	NotarizationUnknown Notarization = iota
-	// Notarized means Apple notarized the program.
+	// Notarized means it does.
 	Notarized
-	// NotNotarized means the check ran and Apple did not.
+	// NotNotarized means the check ran and it doesn't.
 	NotNotarized
 )
 

@@ -121,12 +121,17 @@ M2's definition of done is met: five categories planted on a real Mac, remove le
   - **Interpreters.** Shells and interpreters can't be allowed, by signing ID or by cdhash, from any vendor or version.
   - **Fails closed** on a missing signing ID or cdhash, an all-zero cdhash, and an unknown mode or severity.
   - **Tests.** Table-driven, plus every process in the recorded fixtures. Coverage 98.8%, 19 deliberate bugs caught.
-  - **Gaps, filed.** Nothing checks notarization yet (#100), so un-notarized team-signed code only alerts in learning mode.
 - **#101**: a process whose signature is no longer valid has no identity.
   - **Decoder** reads `codesigning_flags` (its absence is a decode error) and sets `signature_valid` from `CS_VALID`.
   - **Policy**: such a process matches no allowlist rule, is frozen in learning mode, and is never taken for one of Trapline's own, even if its PID is registered.
   - **Checked.** Every recorded process has the flag set, and so did all 862 processes readable on a Mac16,12 with macOS 27.2.1, so ordinary software isn't affected. 10 of 10 deliberate bugs caught.
   - **Not seen live.** A signed test program changed on disk was killed by macOS 27.2.1 before it could run on with the flag cleared, so that case rests on Apple's header and on tests
+- **#100**: learning mode now freezes team-signed code that isn't notarized.
+  - **`policy.DecideChecked`** asks only when the answer can change the action, for at most 2 s. A failure or timeout alerts, with the reason.
+  - **The check** is on the running process (PID and pidversion) through Security.framework. `codesign -R` can't do this: on a running process it reports "requirement not met" for everything.
+  - **App Store apps** count as notarized; they aren't, so Word's widget would have been frozen.
+  - **Online lookup.** 35 of 43 team-signed command-line programs on the test Mac looked un-notarized offline. For 31 of them Apple had a ticket, so an offline "no" is followed by one online lookup.
+  - **Cost.** About 2 ms offline, 0.3–0.4 s when Apple is asked ([performance.md](docs/performance.md))
 
 ## M3 status
 

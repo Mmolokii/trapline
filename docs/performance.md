@@ -128,3 +128,21 @@ What this shows:
 ### Case variants
 
 APFS is usually case-insensitive. On both runners, a file created as `Mixed-Case.dat` and opened as `mixed-case.dat` was reported with the on-disk spelling `Mixed-Case.dat` (fixtures from run 46276157499). That was a warm lookup (the file had just been created); whether a cold lookup through a different spelling reports the same isn't proven. Folding costs about 1%, so the prefilter folds ASCII case by default rather than rely on it.
+
+## Notarization check (M4, #100)
+
+In learning mode, a team-signed program that touches a bait is checked for notarization before Trapline decides between alerting and freezing. The program keeps running meanwhile. Measured 2026-12-26 on the machine above (Mac16,12, Apple M4, macOS 27.2.1, 26B131), Go 1.27.5, with the usual desktop apps open.
+
+| Case | Time | Sample |
+|---|---|---|
+| Offline check | p50 1.5 ms, p95 2.0 ms, max 4.2 ms | 532 running processes, once each |
+| Notarized, ticket not on this Mac yet (asks Apple) | 331 and 326 ms | `vbc` and `createdump`, first check |
+| The same, checked again | 3.3 and 3.3 ms | |
+| Not notarized (asks Apple every time) | 64 and 311 ms, then 30 and 44 ms | `vsdbg` and `vsdbg-ui`, twice each |
+
+- The online lookup alone, `codesign --verify --check-notarization` on 25 notarized command-line programs, took 0.30 to 0.42 s, median 0.32 s. It depends on the network; `policy.NotarizationTimeout` stops waiting after 2 s.
+- The offline row comes from a test that checks every process of the current user:
+
+```bash
+go test ./internal/platform/darwin -v -run TestCheckRunningApps
+```
