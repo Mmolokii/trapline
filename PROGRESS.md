@@ -105,6 +105,7 @@ M2's definition of done is met: five categories planted on a real Mac, remove le
 
 ## Decisions pending (the author's)
 
+- How the daemon tells an admin from malware running as that admin (threat T17), before #33.
 - Apple Developer Program membership (USD 99/yr): needed for a signed, notarized `.pkg` in M7, and for an Endpoint Security entitlement request later.
 
 ## Known issues
@@ -169,3 +170,12 @@ M2's definition of done is met: five categories planted on a real Mac, remove le
   - **Planting.** No alerts. Spotlight opened every new bait (14 opens, allowed) and Trapline's 24 opens were recognised as its own by cdhash.
   - **Found on the way.** Go's linker signs ad-hoc builds with the identifier `a.out`, so only the cdhash identifies a dev build. `codesign -dv` doesn't print the cdhash; `-dvvv` does. `cp -c` reads before cloning, so dedupe makes one incident.
   - **Not covered.** A Finder spacebar preview, which renders in `QuickLookUIService`, isn't recorded. The 24-hour measurement of who touches the bait folders moved to #89
+
+## M5 status
+
+**Done**
+- **#30**: the daemon's socket (`internal/ipc`). Nothing serves it until the daemon (#31).
+  - **Who is asking** comes from the kernel, and what they may do is looked up for every request, so a user who loses admin rights or the console loses access at once.
+  - **Fails closed**: a method that doesn't say what it needs is a change, and a failed lookup is no access.
+  - **Tests**: the real socket on macOS, every refusal, and a fuzz test (627,044 inputs in 40 s, no failure). Coverage 94.2%, 32 deliberate bugs caught.
+  - **Open** (threat T17): most Mac users are admins, so malware running as one could ask for a change. Needs a decision before #33
