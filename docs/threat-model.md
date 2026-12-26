@@ -24,6 +24,7 @@ _Version 1 (M0, 2026-11-29). Reviewed at the end of M8 against the built system.
 2. **Daemon (root) ↔ agent and CLI (user).** The Unix socket. Every request is authenticated by peer UID/GID and size-limited. The daemon never executes anything a client sends and never returns file contents.
 3. **Daemon → user's home directory.** The bait engine writes into a directory the user (and A1/A2) control. It must not follow symlinks planted by an attacker to write elsewhere as root: every write uses `O_NOFOLLOW` and `O_EXCL`, and parent directories are checked with `lstat`, owned by the user, before writing. Planting runs with the user's credentials where possible (drop to the user's UID for file creation).
 4. **Daemon → external sinks** (ntfy, Discord, webhooks). Outbound only, TLS, no secrets in logs; alert payloads contain process and file metadata, never file contents.
+5. **Daemon → Apple** (notarization tickets, #100). In learning mode, when a team-signed program touches a bait and this Mac has no notarization ticket for it, Apple's `codesign` looks one up. Apple learns the hash of that program's code, not that a bait was touched. The answer only decides between alerting and freezing. Limits: with no network, a notarized command-line program this Mac hasn't checked before is frozen; and a program whose file was deleted or replaced after it started can't be checked, so it's alerted on, not frozen. Enforcing mode freezes both.
 
 ## Threats and mitigations
 
