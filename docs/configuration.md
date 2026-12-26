@@ -22,6 +22,14 @@ To edit it:
 sudo nano "/Library/Application Support/Trapline/config.yaml"
 ```
 
+The daemon reads the file only when it starts. After a change, restart it:
+
+```bash
+sudo launchctl kickstart -k system/io.github.mmolokii.trapline.daemon
+```
+
+A change to `baits.categories` also needs `sudo trapline baits remove` and then `sudo trapline baits plant`. If the daemon doesn't come back, the file has a mistake: `trapline doctor` shows it. See [troubleshooting.md](troubleshooting.md).
+
 ## Example
 
 Every key, with its default value:
