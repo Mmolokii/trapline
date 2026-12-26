@@ -5,13 +5,17 @@ import (
 	"bytes"
 	"context"
 	"encoding/json"
+	"fmt"
 	"log/slog"
 	"os"
 	"path/filepath"
+	"regexp"
 	"strconv"
 	"strings"
 	"sync"
+	"sync/atomic"
 	"testing"
+	"testing/synctest"
 	"time"
 
 	"github.com/Mmolokii/trapline/internal/event"
@@ -70,9 +74,23 @@ func newFake(t *testing.T, modes []string, fixture []byte) *fake {
 		var err error
 		fixture, err = os.ReadFile(filepath.Join(fixtureRoot, "27.2.1", "events.jsonl"))
 		must(t, err)
+		// Unrelated lines were removed from the recording, so its numbers
+		// have gaps.
+		fixture = numbered(fixture, func(i int) int { return i })
 	}
 	must(t, os.WriteFile(filepath.Join(dir, "fixture.jsonl"), fixture, 0o644))
 	return &fake{t: t, dir: dir, path: path, logs: &syncBuffer{}}
+}
+
+var globalSeq = regexp.MustCompile(`"global_seq_num":\d+`)
+
+// numbered gives line i, counted from 0, the global_seq_num seq(i).
+func numbered(lines []byte, seq func(i int) int) []byte {
+	i := -1
+	return globalSeq.ReplaceAllFunc(lines, func([]byte) []byte {
+		i++
+		return fmt.Appendf(nil, `"global_seq_num":%d`, seq(i))
+	})
 }
 
 func must(t *testing.T, err error) {
@@ -473,5 +491,132 @@ func TestOverlongLineBoundaries(t *testing.T) {
 				t.Errorf("Health() = %+v", h)
 			}
 		})
+	}
+}
+
+// A gap in the numbers means macOS lost events, and one could have been on a
+// bait. The prefilter mustn't hide it by dropping the lines around it.
+func TestLostEventsDegrade(t *testing.T) {
+	recorded, err := os.ReadFile(filepath.Join(fixtureRoot, "27.2.1", "events.jsonl"))
+	must(t, err)
+	n := fixtureLineCount(t)
+	lines := numbered(recorded, func(i int) int {
+		switch {
+		case i < 10:
+			return i
+		case i < 20:
+			return i + 7
+		}
+		return i + 7 + 100
+	})
+	f := newFake(t, []string{"stream"}, lines)
+	cfg := f.config()
+	var seen atomic.Int64
+	cfg.Keep = func([]byte) bool { seen.Add(1); return false }
+	s, err := Start(context.Background(), cfg)
+	must(t, err)
+	defer s.Close()
+	eventually(t, "all lines read", func() bool { return seen.Load() == int64(n) })
+	h := s.Health()
+	if h.State != source.StateDegraded || h.Reason != source.ReasonDropped || h.Dropped != 107 || !strings.Contains(h.Detail, "107 event(s) lost") {
+		t.Errorf("Health() = %+v", h)
+	}
+	if c := strings.Count(f.logs.String(), "macOS lost events"); c != 1 {
+		t.Errorf("%d warnings for two gaps close together", c)
+	}
+}
+
+// The state passes, the count stays.
+func TestLostEventsAreShownForAWhile(t *testing.T) {
+	synctest.Test(t, func(t *testing.T) {
+		s := &Source{log: slog.New(slog.DiscardHandler), health: source.Health{State: source.StateHealthy}}
+		s.lost(3)
+		time.Sleep(lossShownFor / 2)
+		s.markHealthy()
+		if h := s.Health(); h.State != source.StateDegraded {
+			t.Errorf("half-way: %+v", h)
+		}
+		s.lost(2)
+		time.Sleep(lossShownFor - time.Second)
+		s.markHealthy()
+		if h := s.Health(); h.State != source.StateDegraded || h.Dropped != 5 {
+			t.Errorf("after another loss: %+v", h)
+		}
+		time.Sleep(time.Second)
+		s.markHealthy()
+		if h := s.Health(); h.State != source.StateHealthy || h.Dropped != 5 {
+			t.Errorf("afterwards: %+v", h)
+		}
+
+		// A format change needs fixing, so it isn't replaced by a passing state.
+		s.drop("strange line")
+		s.lost(1)
+		if h := s.Health(); h.Reason != source.ReasonDecodeError || h.Dropped != 7 {
+			t.Errorf("with a decode error: %+v", h)
+		}
+	})
+}
+
+func TestSequence(t *testing.T) {
+	line := func(n string) []byte {
+		return []byte(`{"seq_num":1,"global_seq_num":` + n + `,"x":"\"global_seq_num\":99"}`)
+	}
+	var s sequence
+	for _, tc := range []struct {
+		line []byte
+		skip uint64
+		want uint64
+	}{
+		{line("5"), 0, 0}, // the first one says nothing
+		{line("6"), 0, 0},
+		{line("9"), 0, 2},
+		{line("9"), 0, 0},
+		{line("3"), 0, 0}, // backwards
+		{line("4"), 0, 0},
+		{line("8"), 2, 1}, // two of the three were skipped by us
+		{line("10"), 0, 1},
+		{line("11"), 3, 0},
+		{line("12"), 0, 0},
+		{[]byte(`{"event":{}}`), 0, 0},
+		{line("14"), 0, 1}, // the line without a number doesn't hide it
+		{line("99999999999999999999"), 0, 0},
+		{line(`"15"`), 0, 0},
+		{line("15"), 0, 0},
+	} {
+		s.skipped += tc.skip
+		if got := s.lost(tc.line); got != tc.want {
+			t.Errorf("%s: lost %d, want %d", tc.line, got, tc.want)
+		}
+	}
+	// Every recorded macOS version has the number.
+	for _, v := range []string{"15.8.2", "26.7.2", "27.2.1"} {
+		b, err := os.ReadFile(filepath.Join(fixtureRoot, v, "events.jsonl"))
+		must(t, err)
+		for l := range bytes.Lines(b) {
+			var m struct {
+				N uint64 `json:"global_seq_num"`
+			}
+			must(t, json.Unmarshal(l, &m))
+			if n, ok := number(l, globalSeqKey); !ok || n != m.N {
+				t.Fatalf("%s: read %d, %v, want %d", v, n, ok, m.N)
+			}
+		}
+	}
+}
+
+// A line that is too long is one event, counted once.
+func TestOverlongLineIsNotAlsoAGap(t *testing.T) {
+	var b bytes.Buffer
+	for i := range 3 {
+		pad := 0
+		if i == 1 {
+			pad = maxLineBytes
+		}
+		fmt.Fprintf(&b, `{"global_seq_num":%d,"pad":"%s"}`+"\n", i, strings.Repeat("x", pad))
+	}
+	s := &Source{log: slog.New(slog.DiscardHandler), cfg: Config{Keep: func([]byte) bool { return false }}}
+	s.readLines(t.Context(), &b)
+	if h := s.Health(); h.Dropped != 1 {
+		t.Errorf("Health() = %+v", h)
 	}
 }
