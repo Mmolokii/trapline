@@ -178,7 +178,20 @@ func TestFailingFlushLosesNothing(t *testing.T) {
 }
 
 // The file system takes only part of a record, as when the disk fills up.
+//
+// It runs in a child process: the limit holds for the whole process, and the
+// go command has the usual one write a log of its own.
 func TestPartialWrite(t *testing.T) {
+	const child = "TRAPLINE_TEST_PARTIAL_WRITE"
+	if os.Getenv(child) == "" {
+		cmd := exec.CommandContext(t.Context(), os.Args[0], "-test.run=^TestPartialWrite$", "-test.v") //nolint:gosec // G204: this test itself
+		cmd.Env = append(os.Environ(), child+"=1")
+		out, err := cmd.CombinedOutput()
+		if err != nil || !bytes.Contains(out, []byte("--- PASS: TestPartialWrite")) {
+			t.Fatalf("%v\n%s", err, out)
+		}
+		return
+	}
 	line, _ := encode(NewDetection(incident("a"), policy.Decision{Action: policy.ActionFreeze}))
 	f := testFiles(t)
 	f.MaxSize = int64(9 * len(line))
