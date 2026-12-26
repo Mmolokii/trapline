@@ -15,6 +15,7 @@ import (
 	"os"
 	"path/filepath"
 	"slices"
+	"sync"
 	"sync/atomic"
 	"time"
 
@@ -54,22 +55,32 @@ type RateResult struct {
 // "prefilter" only lines that can concern watched (here: none) are, which is
 // how Trapline runs.
 func Rate(ctx context.Context, start Starter, clock CPUClock, mode string, d time.Duration) (RateResult, error) {
-	var lines, decoded atomic.Int64
+	// Counted under one lock, so that a snapshot never has a line decoded
+	// but not counted.
+	var mu sync.Mutex
+	var lines, decoded int64
+	count := func(kept bool) bool {
+		mu.Lock()
+		defer mu.Unlock()
+		lines++
+		if kept {
+			decoded++
+		}
+		return kept
+	}
+	counted := func() (int64, int64) {
+		mu.Lock()
+		defer mu.Unlock()
+		return lines, decoded
+	}
 	var keep func([]byte) bool
 	switch mode {
 	case "decode-all":
-		keep = func([]byte) bool { lines.Add(1); decoded.Add(1); return true }
+		keep = func([]byte) bool { return count(true) }
 	case "prefilter":
 		// A plausible bait name that won't occur, as in the benchmarks.
 		pf := eslogger.NewPrefilter(true, "/Users/user/Library/Application Support/Exodus/exodus.wallet/seed.seco")
-		keep = func(line []byte) bool {
-			lines.Add(1)
-			if pf.Keep(line) {
-				decoded.Add(1)
-				return true
-			}
-			return false
-		}
+		keep = func(line []byte) bool { return count(pf.Keep(line)) }
 	default:
 		return RateResult{}, fmt.Errorf("unknown mode %q", mode)
 	}
@@ -94,7 +105,8 @@ func Rate(ctx context.Context, start Starter, clock CPUClock, mode string, d tim
 		}
 	}()
 
-	l0, d0, e0 := lines.Load(), decoded.Load(), events.Load()
+	l0, d0 := counted()
+	e0 := events.Load()
 	self0, err := clock.Self()
 	if err != nil {
 		return RateResult{}, err
@@ -113,11 +125,12 @@ func Rate(ctx context.Context, start Starter, clock CPUClock, mode string, d tim
 	}
 	es1, esErr1 := clock.Eslogger()
 
+	l1, d1 := counted()
 	r := RateResult{
 		Mode:    mode,
 		Seconds: elapsed.Seconds(),
-		Lines:   lines.Load() - l0,
-		Decoded: decoded.Load() - d0,
+		Lines:   l1 - l0,
+		Decoded: d1 - d0,
 		Events:  events.Load() - e0,
 		SelfCPU: self1 - self0,
 	}

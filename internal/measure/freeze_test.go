@@ -186,6 +186,40 @@ func TestFreezeMeasuresKernelToConfirmed(t *testing.T) {
 	g.checkClean()
 }
 
+// An event that comes after its trial gave up was late, not lost.
+func TestFreezeTellsLateFromLost(t *testing.T) {
+	g := newFreezeRig(t, 5)
+	g.cfg.Timeout = 300 * time.Millisecond
+	var held []event.Event
+	g.event = func(i int, e *event.Event) bool {
+		switch i {
+		case 0, 1, 4: // 0 comes during trial 2, 4 after the last, 1 never
+			held = append(held, *e)
+			if i == 4 {
+				time.AfterFunc(400*time.Millisecond, func() { g.src.Emit(held[2]) })
+			}
+			return false
+		case 2:
+			other := held[1] // the same PID, but another process
+			other.Process.PIDVersion++
+			g.src.Emit(other)
+			g.src.Emit(held[0])
+			g.src.Emit(held[0]) // counts once
+		}
+		return true
+	}
+	r, err := g.run(t.Context())
+	if err != nil || r.Frozen != 2 || r.Missed != 3 || len(r.Late) != 2 || len(r.Latencies) != 2 {
+		t.Fatalf("r = %+v, %v", r, err)
+	}
+	for _, d := range r.Late {
+		if d < g.cfg.Timeout || d > 5*time.Second {
+			t.Errorf("late by %v", d)
+		}
+	}
+	g.checkClean()
+}
+
 // Every trial that doesn't end in a freeze is counted, with its reason.
 func TestFreezeCountsWhatWentWrong(t *testing.T) {
 	g := newFreezeRig(t, 8)

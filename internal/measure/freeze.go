@@ -13,6 +13,7 @@ import (
 	"os"
 	"os/exec"
 	"path/filepath"
+	"slices"
 	"sync/atomic"
 	"time"
 
@@ -43,13 +44,16 @@ type FreezeConfig struct {
 // exactly one of Frozen, Exited, Missed and Failed; the latencies cover the
 // frozen ones.
 type FreezeResult struct {
-	Trials   int                    `json:"trials"`
-	Frozen   int                    `json:"frozen"`
-	Methods  map[respond.Method]int `json:"methods"`
-	Exited   int                    `json:"exited"` // gone before the freeze
-	Missed   int                    `json:"missed"` // no event before the timeout
-	Failed   int                    `json:"failed"`
-	Failures []string               `json:"failures,omitempty"` // why, for each failed trial
+	Trials  int                    `json:"trials"`
+	Frozen  int                    `json:"frozen"`
+	Methods map[respond.Method]int `json:"methods"`
+	Exited  int                    `json:"exited"` // gone before the freeze
+	Missed  int                    `json:"missed"` // no event before the timeout
+	// Late holds, for each missed trial whose event did come afterwards, how
+	// long after the open that was. The other missed events were lost.
+	Late     []time.Duration `json:"late_ns,omitempty"`
+	Failed   int             `json:"failed"`
+	Failures []string        `json:"failures,omitempty"` // why, for each failed trial
 	// ReadFirst is how many frozen processes had already reported the
 	// file's content when they were frozen.
 	ReadFirst   int           `json:"read_first"`
@@ -59,6 +63,8 @@ type FreezeResult struct {
 	LinesPerSec float64       `json:"lines_per_sec"` // eslogger's, system-wide
 	Note        string        `json:"note,omitempty"`
 	Percentiles
+	// Latencies holds every frozen trial's, in the order of the trials.
+	Latencies []time.Duration `json:"latencies_ns"`
 }
 
 // Freeze measures the time from the kernel's timestamp on an open to the
@@ -96,8 +102,8 @@ func Freeze(ctx context.Context, start Starter, p respond.Platform, procs detect
 		enricher: detect.Enricher{Lookup: procs},
 		allow:    policy.DefaultAllowlist(),
 	}
+	f.missed = map[procID]bool{}
 	res := FreezeResult{Methods: map[respond.Method]int{}, Interval: cfg.Interval, Timeout: cfg.Timeout}
-	var latencies []time.Duration
 	t0, l0 := time.Now(), lines.Load()
 	for i := 1; i <= cfg.Trials; i++ {
 		t, err := f.trial(ctx, jitter(cfg.Interval, cfg.Rand))
@@ -109,7 +115,7 @@ func Freeze(ctx context.Context, start Starter, p respond.Platform, procs detect
 		case trialFrozen:
 			res.Frozen++
 			res.Methods[t.method]++
-			latencies = append(latencies, t.latency)
+			res.Latencies = append(res.Latencies, t.latency)
 			if t.read {
 				res.ReadFirst++
 			}
@@ -127,7 +133,9 @@ func Freeze(ctx context.Context, start Starter, p respond.Platform, procs detect
 	}
 	res.Seconds = time.Since(t0).Seconds()
 	res.LinesPerSec = float64(lines.Load()-l0) / res.Seconds
-	res.Percentiles = summarize(latencies)
+	res.Percentiles = summarize(slices.Clone(res.Latencies)) // it sorts
+	f.awaitLate(ctx)
+	res.Late = f.late
 	res.Note = healthNote(src.Health())
 	return res, nil
 }
@@ -159,6 +167,44 @@ type freezer struct {
 	matcher  *detect.Matcher
 	enricher detect.Enricher
 	allow    policy.Allowlist
+
+	missed map[procID]bool // the processes whose event hasn't come
+	late   []time.Duration
+}
+
+type procID struct {
+	pid     int
+	version uint32
+}
+
+func idOf(p event.Process) procID { return procID{p.PID, p.PIDVersion} }
+
+// match returns the matches of e, after checking whether it's the event of
+// an earlier trial.
+func (f *freezer) match(e event.Event) []detect.Hit {
+	hits := f.matcher.Match(e)
+	if id := idOf(e.Process); len(hits) > 0 && f.missed[id] {
+		delete(f.missed, id)
+		f.late = append(f.late, time.Since(e.Time))
+	}
+	return hits
+}
+
+// awaitLate gives missed events one more timeout to come.
+func (f *freezer) awaitLate(ctx context.Context) {
+	for end := time.After(f.timeout); len(f.missed) > 0; {
+		select {
+		case e, ok := <-f.src.Events():
+			if !ok {
+				return
+			}
+			f.match(e)
+		case <-end:
+			return
+		case <-ctx.Done():
+			return
+		}
+	}
 }
 
 // trial runs one child from start to reaping. An error ends the whole run.
@@ -186,14 +232,15 @@ func (f *freezer) freeze(ctx context.Context, c *child, pause time.Duration) (tr
 	if err != nil {
 		return failed("inspect the process: %v", err), nil
 	}
-	// Discard events during the pause, or a full channel would hold up the
+	// Take events during the pause too, or a full channel would hold up the
 	// source.
 	for wait := time.After(pause); wait != nil; {
 		select {
-		case _, ok := <-f.src.Events():
+		case e, ok := <-f.src.Events():
 			if !ok {
 				return trial{}, fmt.Errorf("%w: %+v", ErrNotProtecting, f.src.Health())
 			}
+			f.match(e)
 		case <-wait:
 			wait = nil
 		case <-ctx.Done():
@@ -209,13 +256,14 @@ func (f *freezer) freeze(ctx context.Context, c *child, pause time.Duration) (tr
 			if !ok {
 				return trial{}, fmt.Errorf("%w: %+v", ErrNotProtecting, f.src.Health())
 			}
-			for _, h := range f.matcher.Match(e) {
+			for _, h := range f.match(e) {
 				// Anything may open the probe; only the child is ours.
-				if e.Process.PID == live.Process.PID && e.Process.PIDVersion == live.Process.PIDVersion {
+				if idOf(e.Process) == idOf(live.Process) {
 					return f.respond(h, live.Process), nil
 				}
 			}
 		case <-ctx.Done():
+			f.missed[idOf(live.Process)] = true
 			return trial{end: trialMissed}, nil
 		}
 	}

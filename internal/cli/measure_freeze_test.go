@@ -153,9 +153,9 @@ func TestPrintFreezeReportNamesEveryOutcome(t *testing.T) {
 	var b bytes.Buffer
 	printFreezeReport(&b, FreezeReport{Freeze: measure.FreezeResult{
 		Trials: 21, Frozen: 11, Methods: map[respond.Method]int{respond.MethodSuspend: 8, respond.MethodSignal: 3},
-		Exited: 2, Missed: 4, Failed: 1, Failures: []string{"trial 9: why"}, ReadFirst: 6, Timeout: time.Second, Note: "degraded",
+		Exited: 2, Missed: 4, Late: []time.Duration{time.Second}, Failed: 1, Failures: []string{"trial 9: why"}, ReadFirst: 6, Timeout: time.Second, Note: "degraded",
 	}})
-	for _, want := range []string{"11 of 21", "pid_suspend 8, SIGSTOP 3", "2 exited first, 4 with no event within 1s, 1 failed", "6 of 11", "note: degraded", "failure: trial 9: why"} {
+	for _, want := range []string{"11 of 21", "pid_suspend 8, SIGSTOP 3", "2 exited first, 4 with no event within 1s, 1 failed", "6 of 11", "of the 4 missed events, 1 came later and 3 never did", "note: degraded", "failure: trial 9: why"} {
 		if !strings.Contains(b.String(), want) {
 			t.Errorf("missing %q:\n%s", want, b.String())
 		}

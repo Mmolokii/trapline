@@ -129,6 +129,9 @@ func printFreezeReport(w io.Writer, r FreezeReport) {
 	}
 	fmt.Fprintf(w, "  frozen by: pid_suspend %d, SIGSTOP %d\n", f.Methods[respond.MethodSuspend], f.Methods[respond.MethodSignal])
 	fmt.Fprintf(w, "  not frozen: %d exited first, %d with no event within %v, %d failed\n", f.Exited, f.Missed, f.Timeout, f.Failed)
+	if f.Missed > 0 {
+		fmt.Fprintf(w, "  of the %d missed events, %d came later and %d never did\n", f.Missed, len(f.Late), f.Missed-len(f.Late))
+	}
 	fmt.Fprintf(w, "  had read the file before being frozen: %d of %d\n", f.ReadFirst, f.Frozen)
 	fmt.Fprintf(w, "  eslogger: %.0f lines/s over %.0f s\n", f.LinesPerSec, f.Seconds)
 	if f.Note != "" {
