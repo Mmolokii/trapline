@@ -128,6 +128,11 @@ type Process struct {
 	TeamID         string `json:"team_id,omitempty"`
 	PlatformBinary bool   `json:"platform_binary"`
 	CDHash         string `json:"cdhash,omitempty"`
+	// SignatureValid is false once the kernel has found that the running
+	// code doesn't match its signature (or if there is none). The fields
+	// above still name the original program then, so they mean nothing
+	// unless this is true. The zero value is the safe one: not valid.
+	SignatureValid bool `json:"signature_valid"`
 	// UID is the process's effective user ID.
 	UID uint32 `json:"uid"`
 	// TTY is the controlling terminal's device path, if any.

@@ -39,6 +39,9 @@ func TestDefaultsAllowNothingInTheRecordedEvents(t *testing.T) {
 				continue
 			}
 			n++
+			if !e.Process.SignatureValid {
+				t.Errorf("%s: %s: signature not valid; every recorded process had CS_VALID set", path, e.Process.SigningID)
+			}
 			if r, ok := a.Allowed(e.Process); ok {
 				t.Errorf("%s: %s (%s, platform %v) allowed by %s", path, e.Process.Executable, e.Process.SigningID, e.Process.PlatformBinary, r.Name)
 			}

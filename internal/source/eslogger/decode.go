@@ -73,6 +73,7 @@ type processJSON struct {
 	Executable            *fileJSON   `json:"executable"`
 	SigningID             *string     `json:"signing_id"`
 	TeamID                *string     `json:"team_id"`
+	CodesigningFlags      *uint32     `json:"codesigning_flags"`
 	IsPlatformBinary      bool        `json:"is_platform_binary"`
 	CDHash                string      `json:"cdhash"`
 	TTY                   *fileJSON   `json:"tty"`
@@ -162,6 +163,11 @@ const (
 	fRead  = 0x1
 	fWrite = 0x2
 )
+
+// csValid is CS_VALID (kern/cs_blobs.h). The kernel clears it when a page of
+// the running program turns out not to match the signature. The event's
+// signing ID, team ID and cdhash don't change then (ESMessageCore.h).
+const csValid = 0x1
 
 // es_destination_type_t for rename.
 const (
@@ -263,6 +269,11 @@ func (d *decoder) process(field string, p *processJSON) event.Process {
 	if p.SigningID == nil {
 		d.fail(field+".signing_id", ErrMissingField)
 	}
+	// Without the flags a tampered process would look intact, so their
+	// absence is an error too.
+	if p.CodesigningFlags == nil {
+		d.fail(field+".codesigning_flags", ErrMissingField)
+	}
 	out := event.Process{
 		PID:            *p.AuditToken.PID,
 		PIDVersion:     p.AuditToken.PIDVersion,
@@ -271,6 +282,9 @@ func (d *decoder) process(field string, p *processJSON) event.Process {
 		PlatformBinary: p.IsPlatformBinary,
 		CDHash:         p.CDHash,
 		UID:            p.AuditToken.EUID,
+	}
+	if p.CodesigningFlags != nil {
+		out.SignatureValid = *p.CodesigningFlags&csValid != 0
 	}
 	if p.SigningID != nil {
 		out.SigningID = *p.SigningID

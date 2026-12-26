@@ -23,6 +23,9 @@ type Identity struct {
 //   - or it's exactly Trapline's build (cdhash), for unsigned and ad-hoc
 //     builds: any program can claim the identifier "trapline", but not the
 //     hash of our binary.
+//
+// A process that has a signature which is no longer valid is never Trapline,
+// even if registered: something changed its code while it ran.
 type Self struct {
 	id   Identity
 	mu   sync.Mutex
@@ -48,11 +51,17 @@ func (s *Self) Remove(pid int) {
 
 // Is reports whether p is one of Trapline's processes.
 func (s *Self) Is(p event.Process) bool {
+	if p.SigningID != "" && !p.SignatureValid {
+		return false
+	}
 	s.mu.Lock()
 	v, ok := s.pids[p.PID]
 	s.mu.Unlock()
 	if ok && v == p.PIDVersion {
 		return true
+	}
+	if !p.SignatureValid {
+		return false // unsigned: no identity to compare
 	}
 	if s.id.TeamID != "" && p.TeamID == s.id.TeamID && s.id.SigningID != "" && p.SigningID == s.id.SigningID {
 		return true
