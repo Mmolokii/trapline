@@ -145,6 +145,10 @@ M2's definition of done is met: five categories planted on a real Mac, remove le
   - **`trapline logs`** filters by time, decoy and process, and escapes hostile file names. `--json` prints the lines as they are, for `jq`.
   - 50 deliberate bugs caught; tests were added for the ones earlier runs missed.
   - **Review before the PR** found that a rotation whose directory flush kept failing wiped the whole log. Fixed, with a test that fails every flush
+- **#29** (not finished): `trapline debug measure-freeze` measures from the kernel's timestamp on an open to the process being confirmed frozen, through the real pipeline.
+  - **Measured** on the author's Mac ([performance.md](docs/performance.md#freeze-latency-m4-29)): median 82.9 ms at 3,121 eslogger lines/s and 8.8 ms at 9,582, with a tail of 1–4 s. Every frozen process had already read the file.
+  - **Found:** in the busiest run 32 of 1,000 opens had no event within 5 s, and nothing reported it (#109).
+  - **Missing:** 1,000 trials on a quiet Mac. Other software was busy during the run meant to be idle
 
 ## M3 status
 

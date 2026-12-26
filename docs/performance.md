@@ -50,12 +50,12 @@ From the kernel's timestamp on an open to the decoded event arriving in Trapline
 **On an idle Mac almost every event waits about 252 ms; under load, about 7 ms.** That fits eslogger flushing its output 250 ms after the first unflushed write, or sooner when its buffer fills: when traffic is light, each event waits the full timer; when it's heavy, the buffer fills in milliseconds. The #3 spike saw the same ceiling (max 252 ms). Consequences:
 
 - Detection is *slowest* on a quiet machine. A stealer that touches many files generates the traffic that speeds its own detection.
-- Every freeze happens at least this long after the open, before Trapline does anything itself. Measured open-to-frozen time comes in M4 (#29); until then the README claims no freeze latency.
+- Every freeze happens at least this long after the open, before Trapline does anything itself. For the whole time from open to frozen, see [Freeze latency](#freeze-latency-m4-29).
 - Running eslogger under a pty didn't help in the spike (ADR 0010). Ideas for shortening the idle delay without the native client are tracked in #65.
 
 ## Freeze latency (M4, #29)
 
-> **Not measured yet.** The tool exists; the two runs below haven't been made. There are no results until this note is replaced by them.
+> **Incomplete.** A run of 1,000 on a quiet Mac is still missing. The run meant to be idle wasn't: other software on the Mac was busy, as its line rate shows.
 
 ### Method
 
@@ -86,7 +86,19 @@ sudo ./bin/trapline debug measure-freeze --trials 1000 --load-rate 2000 --out fr
 
 ### Results
 
-Not measured yet.
+Mac16,12 (Apple M4, 10 cores, 16 GB), macOS 27.2.1 (26B131), SIP enabled, on 2026-12-26. Every freeze was done by `pid_suspend`; none failed, and no process exited first.
+
+| Run | eslogger lines/s | Frozen | min | p50 | p90 | p95 | p99 | max |
+|---|---|---|---|---|---|---|---|---|
+| Quiet Mac, trial run | 155 | 20 of 20 | 10.5 ms | **171.6 ms** | 253.9 ms | 254.2 ms | 254.2 ms | 254.2 ms |
+| No added load, but other software busy | 3,121 | 1,000 of 1,000 | 2.3 ms | **82.9 ms** | 254.2 ms | 254.6 ms | 983.7 ms | 1,761.6 ms |
+| 2,000 added opens/s, and other software busy | 9,582 | **968 of 1,000** | 1.3 ms | **8.8 ms** | 22.4 ms | 200.6 ms | 1,900.3 ms | 4,109.0 ms |
+
+- **Every frozen process had already read the file** (1,988 of 1,988). A freeze limits what a process does next; it doesn't stop it from reading the decoy.
+- **eslogger's delay is most of it.** The 254 ms that p90 shows in the first two runs is its 250 ms buffer timer ([Delivery latency](#delivery-latency)).
+- **32 of 1,000 processes weren't frozen in the busiest run**, because their event didn't arrive within 5 s. The run can't say whether those events came later or never. The tool has since learned to tell (`late_ns`). Tracked in #109.
+- **The slow tail** (p99 of 1–2 s) appeared in both busy runs. Falling behind with a backlog would explain it, but that isn't proven.
+- **Not a controlled comparison.** The other software (parallel builds and tests of another project) changed during the runs, so the difference between the rows isn't due to `--load-rate` alone.
 
 ## Prefilter (M1, #8)
 
