@@ -1,6 +1,6 @@
 # Progress
 
-_Last updated: 2026-12-24_ · **Build mode** (no learner tasks)
+_Last updated: 2026-12-26_ · **Build mode** (no learner tasks)
 
 > Narrative status. The [Trapline board](https://github.com/users/Mmolokii/projects/6) and its issues are the system of record for individual pieces of work. The plan is [docs/BUILD_PROMPT.md](docs/BUILD_PROMPT.md).
 
@@ -110,6 +110,18 @@ M2's definition of done is met: five categories planted on a real Mac, remove le
 ## Known issues
 
 - None yet.
+
+## M4 status
+
+**Plan:** #25 policy engine, #26 responder, #27 audit log, #28 unfreeze detection, #29 latency measurement, plus two found in #25: #100 notarization check and #101 invalidated signatures.
+
+**Done**
+- **#25**: `policy.Decide`, a pure function of the process, severity, notarization, mode and allowlist.
+  - **Learning** alerts on everything not allowed and freezes unsigned, ad-hoc signed and not-notarized code. **Enforcing** freezes everything not allowed. A category with alert severity (`env`) never freezes in either mode.
+  - **Interpreters.** Shells and interpreters can't be allowed, by signing ID or by cdhash, from any vendor or version.
+  - **Fails closed** on a missing signing ID or cdhash, an all-zero cdhash, and an unknown mode or severity.
+  - **Tests.** Table-driven, plus every process in the recorded fixtures. Coverage 98.8%, 19 deliberate bugs caught.
+  - **Gaps, filed.** Nothing checks notarization yet (#100), so un-notarized team-signed code only alerts in learning mode. The decoder ignores `codesigning_flags`, so a process tampered with after launch keeps its identity (#101)
 
 ## M3 status
 
