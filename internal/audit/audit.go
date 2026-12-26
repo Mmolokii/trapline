@@ -1,0 +1,356 @@
+// Package audit keeps Trapline's forensic log: one JSON object per line, one
+// line per detection and per action, flushed to disk before Append returns
+// (ADR 0006).
+//
+// A crash can cut off only the line being written. The next Append starts on
+// a new line, so nothing after the cut is lost, and Read skips the cut line
+// and counts it.
+package audit
+
+import (
+	"bufio"
+	"bytes"
+	"encoding/json"
+	"errors"
+	"fmt"
+	"io"
+	"io/fs"
+	"log/slog"
+	"os"
+	"path/filepath"
+	"sync"
+	"time"
+	"unicode"
+	"unicode/utf16"
+
+	"github.com/Mmolokii/trapline/internal/detect"
+	"github.com/Mmolokii/trapline/internal/event"
+	"github.com/Mmolokii/trapline/internal/policy"
+	"github.com/Mmolokii/trapline/internal/respond"
+)
+
+// Kind is what a record is about.
+type Kind string
+
+// The kinds of record.
+const (
+	KindDetection Kind = "detection"
+	KindAction    Kind = "action"
+)
+
+// Record is one line of the log. An action repeats what was touched and by
+// whom, so every line can be read on its own; ID ties it to its detection.
+type Record struct {
+	V int `json:"v"`
+	// Time is when the kernel saw the touch, or when the action's result was
+	// confirmed.
+	Time     time.Time `json:"time"`
+	Kind     Kind      `json:"kind"`
+	ID       string    `json:"id"`
+	Category string    `json:"category"`
+	Decoy    string    `json:"decoy"`
+	Bait     string    `json:"bait"`
+	// Process is the offender or, for an action, the process acted on, which
+	// can be one of the offender's ancestors.
+	Process   event.Process    `json:"process"`
+	Detection *Detection       `json:"detection,omitempty"`
+	Decision  *policy.Decision `json:"decision,omitempty"`
+	Action    *Action          `json:"action,omitempty"`
+}
+
+// Detection is the part only a detection has.
+type Detection struct {
+	Kind        string            `json:"kind"`
+	Op          string            `json:"op"`
+	DestPath    string            `json:"dest_path,omitempty"`
+	Origin      string            `json:"origin,omitempty"`
+	Responsible *detect.Ancestor  `json:"responsible,omitempty"`
+	Ancestry    []detect.Ancestor `json:"ancestry"`
+}
+
+// Action is the part only an action has.
+type Action struct {
+	Type   string         `json:"type"`
+	Status respond.Status `json:"status"`
+	Method respond.Method `json:"method,omitempty"`
+	Reason string         `json:"reason,omitempty"`
+	// LatencyMS is the time from the touch to the confirmed result.
+	LatencyMS float64 `json:"latency_ms"`
+}
+
+// NewDetection is the record of a detection and what the policy decided.
+func NewDetection(inc detect.Incident, d policy.Decision) Record {
+	r := head(inc, KindDetection)
+	r.Time, r.Process, r.Decision = inc.Time, inc.Process, &d
+	r.Detection = &Detection{
+		Kind: inc.Kind, Op: inc.Op, DestPath: inc.DestPath, Origin: inc.Origin,
+		Responsible: inc.Responsible, Ancestry: inc.Ancestry,
+	}
+	return r
+}
+
+// NewAction is the record of one action taken because of an incident.
+func NewAction(inc detect.Incident, o respond.Outcome) Record {
+	r := head(inc, KindAction)
+	r.Time, r.Process = o.At, o.Process
+	r.Action = &Action{
+		Type: o.Action, Status: o.Status, Method: o.Method, Reason: o.Reason,
+		LatencyMS: float64(o.At.Sub(inc.Time).Microseconds()) / 1000,
+	}
+	return r
+}
+
+func head(inc detect.Incident, k Kind) Record {
+	return Record{V: 1, Kind: k, ID: inc.ID, Category: inc.Category, Decoy: inc.Decoy, Bait: inc.Bait}
+}
+
+// Files says where the log is and how much of it is kept: Path itself, and
+// up to Keep older files named Path.1 (the newest) to Path.Keep.
+type Files struct {
+	Path    string
+	MaxSize int64 // a file is rotated before it would grow past this
+	Keep    int
+	Owner   int // the uid the files and their directory must belong to
+}
+
+// Default is the daemon's log: at most about 60 MB.
+func Default() Files {
+	return Files{Path: "/Library/Logs/Trapline/audit.jsonl", MaxSize: 10 << 20, Keep: 5, Owner: 0}
+}
+
+// ErrInsecure means someone other than the owner could have changed the log.
+var ErrInsecure = errors.New("insecure audit log")
+
+func (f Files) name(i int) string {
+	if i == 0 {
+		return f.Path
+	}
+	return fmt.Sprintf("%s.%d", f.Path, i)
+}
+
+// Log appends records. It is safe for concurrent use, but only one process
+// may have the log open for writing.
+type Log struct {
+	files Files
+	log   *slog.Logger
+
+	mu   sync.Mutex
+	f    *os.File
+	size int64
+	torn bool // the file doesn't end in a newline
+}
+
+// Open opens the log for appending, creating it and its directory if needed.
+func (f Files) Open(log *slog.Logger) (*Log, error) {
+	// 0755 so that `trapline logs` can say it needs root instead of
+	// reporting that there is no log. The files themselves are 0600.
+	if err := os.MkdirAll(filepath.Dir(f.Path), 0o755); err != nil { //nolint:gosec // G301, see above
+		return nil, err
+	}
+	l := &Log{files: f, log: log}
+	return l, l.open()
+}
+
+func (l *Log) open() error {
+	f, err := openTrusted(l.files.Path, l.files.Owner, true)
+	if err != nil {
+		return err
+	}
+	size, torn, err := tail(f)
+	if err == nil {
+		err = syncDir(l.files.Path)
+	}
+	if err != nil {
+		_ = f.Close()
+		return err
+	}
+	l.f, l.size, l.torn = f, size, torn
+	return nil
+}
+
+// tail returns the file's size, and whether its last line was cut off.
+func tail(f *os.File) (int64, bool, error) {
+	fi, err := f.Stat()
+	if err != nil || fi.Size() == 0 {
+		return 0, false, err
+	}
+	var last [1]byte
+	_, err = f.ReadAt(last[:], fi.Size()-1)
+	return fi.Size(), last[0] != '\n', err
+}
+
+// Append writes r and flushes it to disk. After an error the record may be
+// missing or incomplete, but the ones before and after it are not affected.
+func (l *Log) Append(r Record) error {
+	b, err := encode(r)
+	if err != nil {
+		return err
+	}
+	l.mu.Lock()
+	defer l.mu.Unlock()
+	if l.size > 0 && l.size+int64(len(b)) > l.files.MaxSize {
+		if err := l.rotate(); err != nil {
+			// Too large a log is better than a lost record.
+			l.log.Error("couldn't rotate the audit log; it keeps growing until that works", "err", err)
+		}
+	}
+	if l.torn {
+		b = append([]byte{'\n'}, b...)
+	}
+	n, err := l.f.Write(b)
+	l.size += int64(n)
+	if err != nil {
+		l.torn = l.torn || n > 0
+		return fmt.Errorf("writing the audit log: %w", err)
+	}
+	l.torn = false
+	if err := l.f.Sync(); err != nil {
+		return fmt.Errorf("flushing the audit log: %w", err)
+	}
+	return nil
+}
+
+// Close closes the log.
+func (l *Log) Close() error {
+	l.mu.Lock()
+	defer l.mu.Unlock()
+	return l.f.Close()
+}
+
+// rotate moves every file up by one, the last one falling off the end, and
+// starts a new one. If a crash or an error interrupted an earlier rotation
+// there is a gap in the names; files move only as far as the gap, so nothing
+// is dropped early.
+func (l *Log) rotate() error {
+	gap := 0
+	for ; gap < l.files.Keep; gap++ {
+		_, err := os.Lstat(l.files.name(gap))
+		if errors.Is(err, fs.ErrNotExist) {
+			break
+		}
+		if err != nil {
+			return err
+		}
+	}
+	for i := gap; i > 0; i-- {
+		if err := os.Rename(l.files.name(i-1), l.files.name(i)); err != nil {
+			return err
+		}
+	}
+	old := l.f
+	if err := l.open(); err != nil {
+		return err // still writing to the old file
+	}
+	return old.Close()
+}
+
+func syncDir(path string) error {
+	d, err := os.Open(filepath.Dir(path))
+	if err != nil {
+		return err
+	}
+	defer func() { _ = d.Close() }()
+	return d.Sync()
+}
+
+// encode returns r as one line. Characters that don't print are escaped: an
+// attacker chooses their own file names, and must not be able to send
+// commands to the terminal the log is shown in.
+func encode(r Record) ([]byte, error) {
+	var buf bytes.Buffer
+	enc := json.NewEncoder(&buf)
+	enc.SetEscapeHTML(false)
+	if err := enc.Encode(r); err != nil {
+		return nil, fmt.Errorf("encoding an audit record: %w", err)
+	}
+	line := bytes.TrimSuffix(buf.Bytes(), []byte{'\n'})
+	out := make([]byte, 0, len(line)+1)
+	for _, c := range string(line) {
+		if unicode.IsPrint(c) {
+			out = append(out, string(c)...)
+			continue
+		}
+		for _, u := range utf16.AppendRune(nil, c) {
+			out = fmt.Appendf(out, `\u%04x`, u)
+		}
+	}
+	return append(out, '\n'), nil
+}
+
+// Read calls visit for every record, oldest first, with the line it came
+// from. It returns how many lines it couldn't read: a crash leaves one. If
+// there is no log the error is fs.ErrNotExist.
+func (f Files) Read(visit func(r Record, line []byte) error) (skipped int, err error) {
+	files, err := f.openAll()
+	defer func() {
+		for _, file := range files {
+			_ = file.Close()
+		}
+	}()
+	if err != nil {
+		return 0, err
+	}
+	for i := len(files) - 1; i >= 0; i-- {
+		n, err := readLines(files[i], visit)
+		skipped += n
+		if err != nil {
+			return skipped, err
+		}
+	}
+	return skipped, nil
+}
+
+// openAll opens the files, newest first. In that order a rotation in the
+// meantime can only make a file turn up twice, never be missed.
+func (f Files) openAll() ([]*os.File, error) {
+	var files []*os.File
+	var infos []os.FileInfo
+next:
+	for i := 0; i <= f.Keep; i++ {
+		file, err := openTrusted(f.name(i), f.Owner, false)
+		if errors.Is(err, fs.ErrNotExist) {
+			continue
+		}
+		if err != nil {
+			return files, err
+		}
+		fi, err := file.Stat()
+		if err != nil {
+			_ = file.Close()
+			return files, err
+		}
+		for _, seen := range infos {
+			if os.SameFile(seen, fi) {
+				_ = file.Close()
+				continue next
+			}
+		}
+		files, infos = append(files, file), append(infos, fi)
+	}
+	if len(files) == 0 {
+		return nil, &fs.PathError{Op: "open", Path: f.Path, Err: fs.ErrNotExist}
+	}
+	return files, nil
+}
+
+func readLines(file io.Reader, visit func(Record, []byte) error) (skipped int, err error) {
+	in := bufio.NewReader(file)
+	for {
+		line, err := in.ReadBytes('\n')
+		line = bytes.TrimSpace(line)
+		if len(line) > 0 {
+			var r Record
+			if json.Unmarshal(line, &r) != nil || r.V != 1 {
+				skipped++
+			} else if err := visit(r, line); err != nil {
+				return skipped, err
+			}
+		}
+		if errors.Is(err, io.EOF) {
+			return skipped, nil
+		}
+		if err != nil {
+			return skipped, fmt.Errorf("reading the audit log: %w", err)
+		}
+	}
+}

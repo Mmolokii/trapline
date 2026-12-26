@@ -4,8 +4,11 @@ package cli
 
 import (
 	"io"
+	"time"
 
 	"github.com/spf13/cobra"
+
+	"github.com/Mmolokii/trapline/internal/audit"
 )
 
 // NewRootCommand builds the `trapline` command tree. Output goes to out and
@@ -29,5 +32,6 @@ See https://github.com/Mmolokii/trapline/blob/main/PROGRESS.md`,
 	root.AddCommand(newVersionCommand())
 	root.AddCommand(newDebugCommand(liveDebugDeps()))
 	root.AddCommand(newBaitsCommand(liveBaitsDeps()))
+	root.AddCommand(newLogsCommand(audit.Default(), time.Now))
 	return root
 }

@@ -146,3 +146,18 @@ In learning mode, a team-signed program that touches a bait is checked for notar
 ```bash
 go test ./internal/platform/darwin -v -run TestCheckRunningApps
 ```
+
+## Audit log append (M4, #27)
+
+- **Machine:** Mac16,12, Apple M4, macOS 27.2.1, internal SSD. Measured 2026-12-26 with the 24-hour bait-touch recording (#89) running.
+- **Method:** appends one detection record at a time, 500 per run, 5 runs. Each `Append` encodes the record, writes it and flushes it with `F_FULLFSYNC` (Go's `File.Sync` on macOS), which waits for the drive itself.
+
+```bash
+go test -run '^$' -bench Append -benchtime 500x -count 5 ./internal/audit
+```
+
+| | Mean per record, 5 runs |
+|---|---|
+| `Append` | 3.75–3.79 ms |
+
+A freeze must therefore not wait for the log: the daemon (M5) freezes first and records the detection afterwards.
