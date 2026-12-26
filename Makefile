@@ -39,14 +39,19 @@ test: ## Unit tests with the race detector and per-package coverage tiers (cover
 	go run ./tools/covercheck -profile coverage.out -config coverage-tiers.json
 
 .PHONY: e2e
-e2e: e2e-respond ## Live tests against the real eslogger and process control (asks for sudo; needs Full Disk Access on a real Mac)
+e2e: e2e-respond e2e-tamper ## Live tests against the real eslogger and process control (asks for sudo; needs Full Disk Access on a real Mac)
 	go test -c -tags e2e -o bin/eslogger-e2e.test ./internal/source/eslogger
 	sudo ./bin/eslogger-e2e.test -test.run '^TestE2E' -test.count=1 -test.v
 
 .PHONY: e2e-respond
 e2e-respond: ## Live test of freeze, resume and kill (asks for sudo; acts only on a process it starts)
 	go test -c -tags e2e -o bin/respond-e2e.test ./internal/platform/darwin
-	sudo ./bin/respond-e2e.test -test.run '^TestE2E' -test.count=1 -test.v
+	sudo ./bin/respond-e2e.test -test.run '^TestE2E(Freeze|Kill)' -test.count=1 -test.v
+
+.PHONY: e2e-tamper
+e2e-tamper: ## Live test of waking a frozen process (asks for sudo; needs Full Disk Access on a real Mac)
+	go test -c -tags e2e -o bin/tamper-e2e.test ./internal/platform/darwin
+	sudo ./bin/tamper-e2e.test -test.run '^TestE2ETamper' -test.count=1 -test.v
 
 .PHONY: lint
 lint: ## golangci-lint (formatting, vet, staticcheck, gosec, ...)

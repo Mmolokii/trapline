@@ -61,6 +61,10 @@ type Incident struct {
 	Process     event.Process `json:"process"`
 	Responsible *Ancestor     `json:"responsible,omitempty"`
 	Ancestry    []Ancestor    `json:"ancestry"`
+	// Target is the frozen process someone tried to wake, and Related the
+	// incident it was frozen for. Bait is then its executable.
+	Target  *event.Process `json:"target,omitempty"`
+	Related string         `json:"related,omitempty"`
 }
 
 // DefaultMaxDepth bounds the parent walk.
@@ -82,6 +86,7 @@ func (en Enricher) Enrich(h Hit) Incident {
 		Bait: h.Bait.Path, Origin: h.Bait.Origin,
 		Kind: h.Kind.String(), Op: h.Event.Op.String(), DestPath: h.Event.DestPath,
 		Process: p, Ancestry: en.Ancestry(p),
+		Target: h.Event.Target, Related: h.Related,
 	}
 	if rp := p.ResponsiblePID; rp > 0 && rp != p.PID && en.Lookup != nil {
 		a := en.ancestor(rp)

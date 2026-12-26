@@ -103,13 +103,47 @@ type Responder struct {
 	log  *slog.Logger
 	own  int
 
-	mu     sync.Mutex
-	frozen map[key]Method
+	mu sync.Mutex // one action at a time
+
+	// Separate from mu, so that looking up who is frozen never waits for an
+	// action to take effect.
+	frozenMu sync.Mutex
+	frozen   map[key]freeze
+	checking map[key]bool // a look at it is already planned, see lookAgain
+}
+
+// freeze is what Trapline remembers about a process from just before it
+// freezes it until it has let it go or seen it gone. If the freeze failed it
+// is still remembered, so the next attempt to wake it is noticed and the
+// freeze tried again.
+type freeze struct {
+	method   Method    // empty if it isn't known to be frozen
+	incident string    // the incident it was frozen for, if any
+	since    time.Time // just before it was frozen
+}
+
+func (r *Responder) frozenBy(p event.Process) (freeze, bool) {
+	r.frozenMu.Lock()
+	defer r.frozenMu.Unlock()
+	f, ok := r.frozen[key{p.PID, p.PIDVersion}]
+	return f, ok
+}
+
+func (r *Responder) remember(p event.Process, f freeze) {
+	r.frozenMu.Lock()
+	defer r.frozenMu.Unlock()
+	r.frozen[key{p.PID, p.PIDVersion}] = f
+}
+
+func (r *Responder) forget(p event.Process) {
+	r.frozenMu.Lock()
+	defer r.frozenMu.Unlock()
+	delete(r.frozen, key{p.PID, p.PIDVersion})
 }
 
 // New returns a Responder that never acts on the processes self recognises.
 func New(p Platform, self *policy.Self, log *slog.Logger) *Responder {
-	return &Responder{os: p, self: self, log: log, own: os.Getpid(), frozen: map[key]Method{}}
+	return &Responder{os: p, self: self, log: log, own: os.Getpid(), frozen: map[key]freeze{}, checking: map[key]bool{}}
 }
 
 // How long to wait for an action to take effect. Signals are delivered a
@@ -122,18 +156,28 @@ const (
 
 // Freeze stops p from running any more code, with pid_suspend or, if that
 // doesn't work, SIGSTOP, and confirms that it stopped.
-func (r *Responder) Freeze(p event.Process) Outcome {
+func (r *Responder) Freeze(p event.Process) Outcome { return r.freezeFor(p, "") }
+
+func (r *Responder) freezeFor(p event.Process, incident string) Outcome {
 	r.mu.Lock()
 	defer r.mu.Unlock()
+	return r.freezeLocked(p, freeze{incident: incident, since: time.Now()})
+}
+
+// freezeLocked freezes p and remembers it as f. The caller holds mu.
+func (r *Responder) freezeLocked(p event.Process, f freeze) Outcome {
 	live, refused := r.check("freeze", p)
 	if refused != nil {
 		return *refused
 	}
-	k := key{p.PID, p.PIDVersion}
-	if m, ok := r.frozen[k]; ok && live.Suspended {
-		return r.done(Outcome{Action: "freeze", Process: live.Process, Status: StatusAlready, Method: m, Reason: "Trapline froze it before"})
+	if was, ok := r.frozenBy(p); ok {
+		if live.Suspended && was.method != "" {
+			return r.done(Outcome{Action: "freeze", Process: live.Process, Status: StatusAlready, Method: was.method, Reason: "Trapline froze it before"})
+		}
+		f = freeze{incident: was.incident, since: was.since} // someone released it
 	}
-	delete(r.frozen, k) // not frozen by us, or released since
+	// Before acting, so that an attempt to wake it meanwhile is noticed.
+	r.remember(p, f)
 
 	o := Outcome{Action: "freeze", Process: live.Process}
 	errSuspend := r.suspend(p)
@@ -158,7 +202,8 @@ func (r *Responder) Freeze(p event.Process) Outcome {
 			return r.done(o)
 		}
 	}
-	r.frozen[k] = o.Method
+	f.method = o.Method
+	r.remember(p, f)
 	return r.done(o)
 }
 
@@ -193,9 +238,9 @@ func (r *Responder) Resume(p event.Process) Outcome {
 	if refused != nil {
 		return *refused
 	}
-	delete(r.frozen, key{p.PID, p.PIDVersion})
 	o := Outcome{Action: "resume", Process: live.Process}
 	if !live.Suspended {
+		r.forget(p) // it runs, as asked
 		o.Status, o.Reason = StatusFailed, "it isn't frozen"
 		return r.done(o)
 	}
@@ -213,6 +258,7 @@ func (r *Responder) Resume(p event.Process) Outcome {
 	switch {
 	case err == nil:
 		o.Status = StatusDone
+		r.forget(p)
 	case errors.Is(err, detect.ErrNoProcess):
 		return r.done(exited(o))
 	default:
@@ -243,7 +289,7 @@ func (r *Responder) Kill(p event.Process) Outcome {
 	switch {
 	case err == nil:
 		o.Status = StatusDone
-		delete(r.frozen, key{p.PID, p.PIDVersion})
+		r.forget(p)
 	case errors.Is(err, detect.ErrNoProcess):
 		return r.done(exited(o))
 	default:
@@ -261,7 +307,7 @@ func (r *Responder) Respond(inc detect.Incident, scope config.FreezeScope, decid
 	if decide(inc.Process).Action != policy.ActionFreeze {
 		return nil
 	}
-	out := []Outcome{r.Freeze(inc.Process)}
+	out := []Outcome{r.freezeFor(inc.Process, inc.ID)}
 	if scope == config.FreezeProcess {
 		return out
 	}
@@ -282,7 +328,7 @@ func (r *Responder) Respond(inc detect.Incident, scope config.FreezeScope, decid
 			break
 		}
 		if d.Action == policy.ActionFreeze {
-			out = append(out, r.Freeze(live.Process))
+			out = append(out, r.freezeFor(live.Process, inc.ID))
 		}
 	}
 	return out
@@ -333,12 +379,17 @@ func exited(o Outcome) Outcome {
 	return o
 }
 
-// done stamps and logs an outcome.
+// done stamps and logs an outcome, and forgets a process that is gone.
 func (r *Responder) done(o Outcome) Outcome {
 	o.At = time.Now()
 	level := slog.LevelInfo
-	if o.Status == StatusFailed {
+	switch o.Status {
+	case StatusFailed:
 		level = slog.LevelError
+	case StatusAlready:
+		level = slog.LevelDebug // malware can cause any number of these
+	case StatusExited:
+		r.forget(o.Process)
 	}
 	r.log.Log(context.Background(), level, "response", "action", o.Action, "status", string(o.Status), "method", string(o.Method),
 		"pid", o.Process.PID, "pidversion", o.Process.PIDVersion, "signing_id", o.Process.SigningID, "reason", o.Reason)
