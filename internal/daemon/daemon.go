@@ -45,7 +45,7 @@ const (
 	// long a new bait can go unwatched.
 	reloadEvery = 2 * time.Second
 	// drainFor is how long the incidents still queued at shutdown may wait
-	// for Apple's answers. launchd kills a daemon after 20 s.
+	// for Apple's answers. launchd kills a daemon that takes too long.
 	drainFor = 5 * time.Second
 	// backlogShownFor is how long a full queue stays a problem in Status.
 	backlogShownFor = time.Minute
@@ -220,12 +220,13 @@ func (d *Daemon) matchFile(e event.Event) {
 		return
 	}
 	for _, h := range hits {
+		if !d.dedupe.First(h) {
+			continue
+		}
 		if h.Untracked {
 			d.log.Warn("too many copies of baits: this one isn't watched", "decoy", h.Bait.Decoy)
 		}
-		if d.dedupe.First(h) {
-			d.enqueue(job{hit: h})
-		}
+		d.enqueue(job{hit: h})
 	}
 }
 

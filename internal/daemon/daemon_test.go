@@ -601,3 +601,21 @@ func TestTheSourceDoesNotStart(t *testing.T) {
 		t.Errorf("Run() = %v", err)
 	}
 }
+
+func TestTooManyCopiesAreLoggedOncePerIncident(t *testing.T) {
+	r := start(t, nil)
+	p := thief(7)
+	r.os.add(p)
+	for i := range detect.MaxDerivatives + 20 {
+		e := opens(p, seed)
+		e.Op, e.DestPath = event.OpClone, fmt.Sprintf("/tmp/copy%d", i)
+		if i >= detect.MaxDerivatives {
+			e.Process.PID = 8 // another process, past the limit
+		}
+		r.emit(e)
+	}
+	within(t, "both incidents", func() bool { return r.Status().Incidents == 2 })
+	if c := strings.Count(r.log.String(), "too many copies"); c != 1 {
+		t.Errorf("logged %d times", c)
+	}
+}
