@@ -414,3 +414,13 @@ func readLines(file io.Reader, visit func(Record, []byte) error) (skipped int, e
 		}
 	}
 }
+
+// Names are the names of the files the log can consist of.
+func (f Files) Names() []string {
+	base := filepath.Base(f.Path)
+	out := []string{base}
+	for i := 1; i <= f.Keep; i++ {
+		out = append(out, fmt.Sprintf("%s.%d", base, i))
+	}
+	return out
+}
