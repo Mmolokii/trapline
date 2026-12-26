@@ -32,6 +32,11 @@
       "why": "connects detection to freezing; a mistake here means a touch goes unnoticed"
     },
     {
+      "pattern": "internal/install/...",
+      "min": 90,
+      "why": "puts a program where launchd runs it as root (ADR 0004)"
+    },
+    {
       "pattern": "internal/ipc/...",
       "min": 90,
       "why": "decides which user may tell the root daemon what to do (ADR 0004)"

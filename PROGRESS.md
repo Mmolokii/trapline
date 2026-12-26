@@ -180,6 +180,11 @@ M2's definition of done is met: five categories planted on a real Mac, remove le
 ## M5 status
 
 **Done**
+- **#32**: `sudo trapline install` and `uninstall` (`internal/install`).
+  - **Only root can change what runs as root**: every folder on the way is checked, and the program is a copy.
+  - **Says what is missing** after installing: Full Disk Access, or decoys.
+  - **Uninstall** removes the decoys first, checks every path, and keeps the manifest if a decoy is left.
+  - **Live on GitHub's runners** (`scripts/e2e-install.sh`): install, kill the daemon, update, uninstall, then a scan for leftovers. Still to do on a real Mac: a restart
 - **#31**: `trapline daemon` (`internal/daemon`) connects everything: a touched decoy is now noticed, its process frozen, and both recorded.
   - **Freeze first**, then the log. Eight workers, so one slow check with Apple delays nobody else.
   - **Found while connecting it**: a decoy copied and then opened within one eslogger batch went unseen, because lines were filtered ahead of the matching. Each event is now matched before the next line is read.

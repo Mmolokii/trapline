@@ -48,7 +48,7 @@ Honesty matters more in a security tool than anywhere else:
 
 ## Install
 
-Not yet. Planned: a signed and notarized `.pkg` and a Homebrew tap (M7). To build from source today:
+No packages yet: a signed and notarized `.pkg` and a Homebrew tap are planned (M7). Trapline is pre-alpha and shows no alerts yet. To build from source:
 
 ```bash
 git clone https://github.com/Mmolokii/trapline.git
@@ -58,7 +58,7 @@ git clone https://github.com/Mmolokii/trapline.git
 cd trapline && make build && ./bin/trapline version
 ```
 
-Requires Go 1.27 and macOS 15 or later.
+Requires Go 1.27 and macOS 15 or later. `sudo ./bin/trapline install` then runs it in the background, and `sudo ./bin/trapline uninstall` removes it again, decoys included.
 
 ## Architecture
 
