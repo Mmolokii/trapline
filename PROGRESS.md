@@ -138,6 +138,13 @@ M2's definition of done is met: five categories planted on a real Mac, remove le
   - **Protected.** PID 0 and 1, Trapline's own processes and 29 critical Apple services are never frozen or killed.
   - **Freeze scope.** The offender, then its ancestors up to the first platform binary or allowed program, each judged by the policy.
   - **Live as root** (`make e2e-respond`) on macOS 27.2.1 with SIP enabled, and on the macOS 26 and 15 runners: `pid_suspend` froze the process, SIGCONT didn't wake it, resume did, and kill worked while frozen. Coverage 94.9%, 32 deliberate bugs caught
+- **#27**: the audit log (`internal/audit`) and `trapline logs`. The daemon starts writing to it in M5.
+  - **One line per detection and per action**, each readable on its own and flushed to disk before `Append` returns: 3.8 ms per record on the M4 ([performance.md](docs/performance.md)), so the daemon must freeze before it logs.
+  - **Crash test.** The writer is killed with SIGKILL, once halfway through a record and five times at other moments. Every record it had reported as written was read back, and the log could be continued.
+  - **Rotation** at 10 MB with 5 older files. An interrupted or failed rotation loses nothing, and a log that was moved or deleted is started again.
+  - **`trapline logs`** filters by time, decoy and process, and escapes hostile file names. `--json` prints the lines as they are, for `jq`.
+  - 50 deliberate bugs caught; tests were added for the ones earlier runs missed.
+  - **Review before the PR** found that a rotation whose directory flush kept failing wiped the whole log. Fixed, with a test that fails every flush
 
 ## M3 status
 
