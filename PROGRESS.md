@@ -145,6 +145,10 @@ M2's definition of done is met: five categories planted on a real Mac, remove le
   - **`trapline logs`** filters by time, decoy and process, and escapes hostile file names. `--json` prints the lines as they are, for `jq`.
   - 50 deliberate bugs caught; tests were added for the ones earlier runs missed.
   - **Review before the PR** found that a rotation whose directory flush kept failing wiped the whole log. Fixed, with a test that fails every flush
+- **#28**: waking a process Trapline froze is an incident (threat model T3).
+  - **What counts**: SIGCONT and `pid_resume` from anyone but Trapline, sent after the freeze. An unknown kind of `proc_suspend_resume` counts too.
+  - **Frozen again at once**, on every attempt, before deduplication. The outcome says whether the attempt worked.
+  - **Against the sender**: category `tamper`, tied to the first incident, then the normal policy and freeze. One incident per sender and frozen process within the dedupe window
 
 ## M3 status
 

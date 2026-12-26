@@ -233,3 +233,35 @@ func TestTamperedDoesNotBlockOnOthers(t *testing.T) {
 		t.Error("blocked")
 	}
 }
+
+// Trapline releases the process while an attempt waits its turn: it must
+// not be frozen again.
+func TestTamperedWhileBeingReleased(t *testing.T) {
+	r, f, victim, sibling := frozenSetup(t)
+	r.mu.Lock()
+	done := make(chan bool)
+	go func() {
+		_, _, ok := r.Tampered(signal(sibling, victim, 19))
+		done <- ok
+	}()
+	time.Sleep(50 * time.Millisecond) // let it get to the lock
+	r.forget(victim)
+	f.procs[42].suspended = false
+	r.mu.Unlock()
+	if <-done || f.procs[42].suspended {
+		t.Error("a process Trapline released was frozen again")
+	}
+}
+
+// A frozen ancestor belongs to the same incident as the offender.
+func TestTamperedAncestor(t *testing.T) {
+	child, parent, sibling := evil(42), evil(41), evil(43)
+	r, _, _ := setup(child, parent, sibling)
+	inc := detect.Incident{ID: "i1", Process: child, Ancestry: []detect.Ancestor{{PID: 41, Start: t0}}}
+	if out := r.Respond(inc, config.FreezeUntrustedAncestors, always); len(out) != 2 {
+		t.Fatalf("outcomes %+v", out)
+	}
+	if h, _, ok := r.Tampered(signal(sibling, parent, 19)); !ok || h.Related != "i1" {
+		t.Errorf("hit %+v, %v", h, ok)
+	}
+}

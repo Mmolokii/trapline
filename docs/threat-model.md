@@ -32,7 +32,7 @@ _Version 1 (M0, 2026-11-29). Reviewed at the end of M8 against the built system.
 |---|---|---|---|
 | T1 | Stealer reads real secrets before it touches a bait | Bait placement favours locations stealers enumerate first; fast freeze. Residual risk is documented, not hidden | Design |
 | T2 | Stealer fingerprints and skips baits | Per-install random content, varied back-dated timestamps, no markers, manifest is root `0600` | Design (M2) |
-| T3 | A2 unfreezes a frozen sibling with `SIGCONT` | `pid_suspend` can't be undone with signals; `signal`/`proc_suspend_resume` events raise a tamper alert (#28). The `SIGSTOP` fallback can be undone, so the outcome records which one was used | Freeze built (M4, #26); alert designed (#28) |
+| T3 | A2 unfreezes a frozen sibling with `SIGCONT` | `pid_suspend` can't be undone with signals. `signal` and `proc_suspend_resume` events for a frozen process make Trapline freeze it again if needed and raise a `tamper` incident against the sender, which the policy judges like any other. Limits: a process woken from the `SIGSTOP` fallback, or by root with `pid_resume`, runs until the event arrives; a restarted daemon forgets what it froze, so attempts after that go unnoticed until it's told again (M5) | Built (M4, #26, #28) |
 | T4 | A2 kills the agent so alerts go unseen | launchd restarts it; daemon still freezes; tamper alert on restart; external sinks as a second channel | Design (M6) |
 | T5 | A2 deletes or edits baits | Operations on baits are detections; `status` shows missing baits | Design (M3) |
 | T6 | A3 replaces the daemon binary | Daemon runs from a `root:wheel` copy; `doctor` verifies ownership and modes | Design (M5) |
