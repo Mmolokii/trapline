@@ -57,11 +57,16 @@ logs=$(sudo "$support/bin/trapline" logs)
 if grep 'trapline (PID' <<<"$logs"; then fail "the daemon took doctor for a thief"; fi
 
 echo "== a crash: launchd starts it again"
+# Fill the daemon's own log, so that it has to start a new part (#117).
+head -c 11000000 /dev/zero | sudo tee -a /Library/Logs/Trapline/daemon.log >/dev/null
 old=$(daemon_pid)
 sudo kill -9 "$old"
 restarted() { local p; p=$(daemon_pid); [ -n "$p" ] && [ "$p" != "$old" ]; }
 within 30 "a restart" restarted
 within 20 "protection after the restart" protected
+[ "$(sudo stat -f %z /Library/Logs/Trapline/daemon.log.1)" -ge 11000000 ] || fail "the full log wasn't moved aside"
+[ "$(sudo stat -f %z /Library/Logs/Trapline/daemon.log)" -lt 100000 ] || fail "the daemon's log is still too large"
+sudo grep -q 'configuration loaded' /Library/Logs/Trapline/daemon.log || fail "the daemon doesn't write to its new log"
 
 echo "== install again, as an update"
 sudo ./bin/trapline install

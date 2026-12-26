@@ -6,6 +6,7 @@ import (
 	"io"
 	"log/slog"
 	"os"
+	"path/filepath"
 
 	"github.com/spf13/cobra"
 
@@ -15,7 +16,9 @@ import (
 	"github.com/Mmolokii/trapline/internal/daemon"
 	"github.com/Mmolokii/trapline/internal/detect"
 	"github.com/Mmolokii/trapline/internal/event"
+	"github.com/Mmolokii/trapline/internal/install"
 	"github.com/Mmolokii/trapline/internal/ipc"
+	"github.com/Mmolokii/trapline/internal/logfile"
 	"github.com/Mmolokii/trapline/internal/platform/darwin"
 	"github.com/Mmolokii/trapline/internal/policy"
 	"github.com/Mmolokii/trapline/internal/respond"
@@ -40,14 +43,26 @@ type daemonDeps struct {
 	lookup       detect.ProcessLookup
 	notarization policy.NotarizationChecker
 	access       func(uid int) (ipc.Access, error)
+	// ownLog takes over standard error, to keep that log from growing
+	// without end. Set only when launchd runs the daemon.
+	ownLog func() (io.Writer, error)
+}
+
+// daemonLog is the daemon's own log, which launchd opens as its standard
+// error: at most about 60 MB, like the audit log.
+func daemonLog() logfile.Files {
+	return logfile.Files{Path: filepath.Join(install.Default().Logs, install.DaemonLog), MaxSize: 10 << 20, Keep: 5}
 }
 
 func liveDaemonDeps() daemonDeps {
 	grantFile := ""
+	var ownLog func() (io.Writer, error)
 	if os.Getppid() == 1 {
 		grantFile = daemon.DefaultGrantFile
+		ownLog = func() (io.Writer, error) { return daemonLog().Redirect(int(os.Stderr.Fd())) } //nolint:gosec // G115: a descriptor fits in an int
 	}
 	return daemonDeps{
+		ownLog:       ownLog,
 		grantFile:    grantFile,
 		euid:         os.Geteuid,
 		loadConfig:   func() (config.Config, config.Source, error) { return config.Load(config.DefaultPath) },
@@ -87,7 +102,17 @@ func runDaemon(ctx context.Context, logTo io.Writer, deps daemonDeps) error {
 	if deps.euid() != 0 {
 		return errNeedsRoot
 	}
+	var errLog error
+	if deps.ownLog != nil {
+		var w io.Writer
+		if w, errLog = deps.ownLog(); errLog == nil {
+			logTo = w
+		}
+	}
 	log := slog.New(slog.NewJSONHandler(logTo, nil))
+	if errLog != nil { // no reason not to watch
+		log.Error("nothing limits the size of this log", "err", errLog)
+	}
 	cfg, from, err := deps.loadConfig()
 	if err != nil {
 		return err

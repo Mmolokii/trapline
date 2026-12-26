@@ -25,6 +25,7 @@ import (
 
 	"github.com/Mmolokii/trapline/internal/detect"
 	"github.com/Mmolokii/trapline/internal/event"
+	"github.com/Mmolokii/trapline/internal/logfile"
 	"github.com/Mmolokii/trapline/internal/policy"
 	"github.com/Mmolokii/trapline/internal/respond"
 )
@@ -125,12 +126,11 @@ func Default() Files {
 // ErrInsecure means someone other than the owner could have changed the log.
 var ErrInsecure = errors.New("insecure audit log")
 
-func (f Files) name(i int) string {
-	if i == 0 {
-		return f.Path
-	}
-	return fmt.Sprintf("%s.%d", f.Path, i)
+func (f Files) parts() logfile.Files {
+	return logfile.Files{Path: f.Path, MaxSize: f.MaxSize, Keep: f.Keep}
 }
+
+func (f Files) name(i int) string { return f.parts().Part(i) }
 
 // Log appends records. It is safe for concurrent use, but only one process
 // may have the log open for writing.
@@ -256,25 +256,10 @@ func (l *Log) Close() error {
 	return l.f.Close()
 }
 
-// rotate moves every file up by one, the last one falling off the end, and
-// starts a new one. If a crash or an error interrupted an earlier rotation
-// there is a gap in the names; files move only as far as the gap, so nothing
-// is dropped early.
+// rotate moves the files along and starts a new one.
 func (l *Log) rotate() error {
-	gap := 0
-	for ; gap < l.files.Keep; gap++ {
-		_, err := os.Lstat(l.files.name(gap))
-		if errors.Is(err, fs.ErrNotExist) {
-			break
-		}
-		if err != nil {
-			return err
-		}
-	}
-	for i := gap; i > 0; i-- {
-		if err := os.Rename(l.files.name(i-1), l.files.name(i)); err != nil {
-			return err
-		}
+	if err := l.files.parts().Shift(); err != nil {
+		return err
 	}
 	return l.open()
 }
@@ -454,11 +439,4 @@ func readLines(file io.Reader, visit func(Record, []byte) error) (skipped int, e
 }
 
 // Names are the names of the files the log can consist of.
-func (f Files) Names() []string {
-	base := filepath.Base(f.Path)
-	out := []string{base}
-	for i := 1; i <= f.Keep; i++ {
-		out = append(out, fmt.Sprintf("%s.%d", base, i))
-	}
-	return out
-}
+func (f Files) Names() []string { return f.parts().Names() }
