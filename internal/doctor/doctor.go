@@ -184,7 +184,7 @@ func (o Options) access(st daemon.Status) Check {
 			Name: c.Name, State: Fail, FullDiskAccess: true,
 			Detail: "it was granted to an older build; the switch can still look as if it were on",
 			Fix: fmt.Sprintf(`In System Settings > Privacy & Security > Full Disk Access:
-  1. Select trapline and click - to remove it. Switching it off and on isn't enough.
+  1. Select trapline and click - to remove it. Switching it off and on may not be enough.
   2. Click +, press Command-Shift-G, and enter: %s
   3. Switch it on.
 Then: %s`, o.Installer.Program, o.restart()),
