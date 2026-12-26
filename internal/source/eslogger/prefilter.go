@@ -181,19 +181,8 @@ func isNameKey(key []byte) bool {
 
 // eventType reads the "event_type" number from a line.
 func eventType(line []byte) (int, bool) {
-	i := bytes.Index(line, eventTypeKey)
-	if i < 0 {
-		return 0, false
-	}
-	n, digits := 0, 0
-	for _, c := range line[i+len(eventTypeKey):] {
-		if c < '0' || c > '9' || digits > 6 {
-			break
-		}
-		n = n*10 + int(c-'0')
-		digits++
-	}
-	return n, digits > 0
+	n, ok := number(line, eventTypeKey)
+	return int(n), ok //nolint:gosec // G115: at most 19 digits, which fits
 }
 
 // stringBody splits s, which starts just after a JSON string's opening quote,

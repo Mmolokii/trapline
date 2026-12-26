@@ -77,6 +77,7 @@ Every timestamp in the chain is recorded, so step 2 → step 7 latency is measur
 | eslogger can't start (no Full Disk Access) | Source reports `fda-missing`; `status` shows **NOT PROTECTED**; agent shows a one-time alert with the fix. Retry with backoff. |
 | eslogger exits mid-run | Restart with exponential backoff (cap 30 s); the gap is logged with its duration. |
 | eslogger JSON changes shape | Required field missing → source degraded, `status` says so, `doctor` names the field. |
+| macOS loses events before eslogger prints them | A gap in `global_seq_num`, checked on every line before the prefilter (#111). The source is degraded (`dropped-events`) for a minute, and `dropped` counts the lost events. What was lost can't be recovered. |
 | Event backlog (daemon too slow) | Bounded channel; on overflow, drop prefiltered-out work first, never matched events; count and log drops. |
 | Freeze fails | Try `SIGSTOP`; if that fails too, escalate the alert ("could not freeze") and log the errno. |
 | Process exited before freeze | pidversion mismatch or `ESRCH`: record "exited", still alert. |
