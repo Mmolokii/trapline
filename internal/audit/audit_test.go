@@ -182,35 +182,6 @@ func TestCutLine(t *testing.T) {
 	want(t, f, "cut e", 0)
 }
 
-// A write that failed partway (a full disk) is like a crash, without the
-// restart.
-func TestAppendAfterFailedWrite(t *testing.T) {
-	f := testFiles(t)
-	l := open(t, f)
-	add(t, l, "a")
-	good := l.f
-	bad, err := os.Open(f.Path) // read-only, so writing fails
-	if err != nil {
-		t.Fatal(err)
-	}
-	l.f = bad
-	if err := l.Append(NewDetection(incident("lost"), policy.Decision{})); err == nil {
-		t.Error("failed write not reported")
-	}
-	_ = bad.Close()
-	l.f = good
-	if l.torn {
-		t.Error("nothing was written, yet the line counts as cut")
-	}
-	appendRaw(t, f.Path, `{"v":1,"id":"ha`)
-	l.torn = true
-	add(t, l, "b", "c")
-	want(t, f, "a b c", 1)
-	if b, _ := os.ReadFile(f.Path); bytes.Contains(b, []byte("\n\n")) {
-		t.Error("blank line in the log")
-	}
-}
-
 func TestReadSkipsWhatItCannotRead(t *testing.T) {
 	f := testFiles(t)
 	add(t, open(t, f), "a")

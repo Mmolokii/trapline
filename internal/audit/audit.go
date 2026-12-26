@@ -133,38 +133,46 @@ func (f Files) name(i int) string {
 type Log struct {
 	files Files
 	log   *slog.Logger
+	sync  func(*os.File) error // (*os.File).Sync, except in tests
 
 	mu   sync.Mutex
 	f    *os.File
 	size int64
 	torn bool // the file doesn't end in a newline
+	// dirSynced is false until the file's name is known to be on disk.
+	dirSynced bool
 }
 
 // Open opens the log for appending, creating it and its directory if needed.
 func (f Files) Open(log *slog.Logger) (*Log, error) {
-	// 0755 so that `trapline logs` can say it needs root instead of
-	// reporting that there is no log. The files themselves are 0600.
-	if err := os.MkdirAll(filepath.Dir(f.Path), 0o755); err != nil { //nolint:gosec // G301, see above
+	l := &Log{files: f, log: log, sync: (*os.File).Sync}
+	if err := l.open(); err != nil {
 		return nil, err
 	}
-	l := &Log{files: f, log: log}
-	return l, l.open()
+	return l, nil
 }
 
+// open switches to the file at the log's path, creating it if needed. After
+// an error l still has the file it had.
 func (l *Log) open() error {
+	// 0755 so that `trapline logs` can say it needs root instead of
+	// reporting that there is no log. The files themselves are 0600.
+	if err := os.MkdirAll(filepath.Dir(l.files.Path), 0o755); err != nil { //nolint:gosec // G301, see above
+		return err
+	}
 	f, err := openTrusted(l.files.Path, l.files.Owner, true)
 	if err != nil {
 		return err
 	}
 	size, torn, err := tail(f)
-	if err == nil {
-		err = syncDir(l.files.Path)
-	}
 	if err != nil {
 		_ = f.Close()
 		return err
 	}
-	l.f, l.size, l.torn = f, size, torn
+	if l.f != nil {
+		_ = l.f.Close() // every record in it is already flushed
+	}
+	l.f, l.size, l.torn, l.dirSynced = f, size, torn, false
 	return nil
 }
 
@@ -188,11 +196,9 @@ func (l *Log) Append(r Record) error {
 	}
 	l.mu.Lock()
 	defer l.mu.Unlock()
-	if l.size > 0 && l.size+int64(len(b)) > l.files.MaxSize {
-		if err := l.rotate(); err != nil {
-			// Too large a log is better than a lost record.
-			l.log.Error("couldn't rotate the audit log; it keeps growing until that works", "err", err)
-		}
+	if err := l.prepare(int64(len(b))); err != nil {
+		// A record in the wrong file is better than a lost one.
+		l.log.Error("couldn't rotate or reopen the audit log; still writing to the old file", "err", err)
 	}
 	if l.torn {
 		b = append([]byte{'\n'}, b...)
@@ -204,8 +210,37 @@ func (l *Log) Append(r Record) error {
 		return fmt.Errorf("writing the audit log: %w", err)
 	}
 	l.torn = false
-	if err := l.f.Sync(); err != nil {
+	if err := l.sync(l.f); err != nil {
 		return fmt.Errorf("flushing the audit log: %w", err)
+	}
+	if !l.dirSynced {
+		if err := l.syncDir(); err != nil {
+			return fmt.Errorf("flushing the audit log's directory: %w", err)
+		}
+		l.dirSynced = true
+	}
+	return nil
+}
+
+// prepare makes sure the open file is the one at the log's path, which it
+// isn't if someone moved or deleted that, and has room for n more bytes.
+func (l *Log) prepare(n int64) error {
+	at, err := os.Lstat(l.files.Path)
+	if err != nil && !errors.Is(err, fs.ErrNotExist) {
+		return err
+	}
+	cur, errStat := l.f.Stat()
+	if errStat != nil {
+		return errStat
+	}
+	if err != nil || !os.SameFile(at, cur) {
+		l.log.Warn("the audit log was moved or deleted; starting a new file", "path", l.files.Path)
+		if err := l.open(); err != nil {
+			return err
+		}
+	}
+	if l.size > 0 && l.size+n > l.files.MaxSize {
+		return l.rotate()
 	}
 	return nil
 }
@@ -237,20 +272,16 @@ func (l *Log) rotate() error {
 			return err
 		}
 	}
-	old := l.f
-	if err := l.open(); err != nil {
-		return err // still writing to the old file
-	}
-	return old.Close()
+	return l.open()
 }
 
-func syncDir(path string) error {
-	d, err := os.Open(filepath.Dir(path))
+func (l *Log) syncDir() error {
+	d, err := os.Open(filepath.Dir(l.files.Path))
 	if err != nil {
 		return err
 	}
 	defer func() { _ = d.Close() }()
-	return d.Sync()
+	return l.sync(d)
 }
 
 // encode returns r as one line. Characters that don't print are escaped: an
@@ -301,7 +332,8 @@ func (f Files) Read(visit func(r Record, line []byte) error) (skipped int, err e
 }
 
 // openAll opens the files, newest first. In that order a rotation in the
-// meantime can only make a file turn up twice, never be missed.
+// meantime makes a file turn up twice, which is noticed, but never go
+// missing. (Two rotations within that moment could put files out of order.)
 func (f Files) openAll() ([]*os.File, error) {
 	var files []*os.File
 	var infos []os.FileInfo

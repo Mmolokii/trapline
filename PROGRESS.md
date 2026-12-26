@@ -141,9 +141,10 @@ M2's definition of done is met: five categories planted on a real Mac, remove le
 - **#27**: the audit log (`internal/audit`) and `trapline logs`. The daemon starts writing to it in M5.
   - **One line per detection and per action**, each readable on its own and flushed to disk before `Append` returns: 3.8 ms per record on the M4 ([performance.md](docs/performance.md)), so the daemon must freeze before it logs.
   - **Crash test.** The writer is killed with SIGKILL, once halfway through a record and five times at other moments. Every record it had reported as written was read back, and the log could be continued.
-  - **Rotation** at 10 MB with 5 older files. An interrupted or failed rotation loses nothing.
+  - **Rotation** at 10 MB with 5 older files. An interrupted or failed rotation loses nothing, and a log that was moved or deleted is started again.
   - **`trapline logs`** filters by time, decoy and process, and escapes hostile file names. `--json` prints the lines as they are, for `jq`.
-  - 43 deliberate bugs caught. The first run missed one, a missing flush, which now has a test
+  - 50 deliberate bugs caught; tests were added for the ones earlier runs missed.
+  - **Review before the PR** found that a rotation whose directory flush kept failing wiped the whole log. Fixed, with a test that fails every flush
 
 ## M3 status
 

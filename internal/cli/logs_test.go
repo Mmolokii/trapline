@@ -34,8 +34,8 @@ func logsFixture(t *testing.T) audit.Files {
 		Process: event.Process{PID: 42, Executable: "/private/tmp/e\x1b[2Jvil", SigningID: "a.out"},
 	}
 	env := detect.Incident{
-		ID: "bbbbbbbb22222222", Time: logsNow.Add(-10 * time.Minute), Category: "env", Decoy: "dotenv", Bait: "/Users/test/.env", Kind: "read",
-		Process: event.Process{PID: 420, Executable: "/Applications/Ed.app/Ed", SigningID: "com.example.Ed", TeamID: "EXAMPLE123"},
+		ID: "bbbbbbbb22222222", Time: logsNow.Add(-10 * time.Minute), Category: "env", Decoy: "dotenv", Bait: "/Users/test/copy", Origin: "/Users/test/.env", Kind: "read",
+		Process: event.Process{PID: 420, Executable: "/Applications/Ed.app/4242", SigningID: "com.example.Ed", TeamID: "EXAMPLE123"},
 	}
 	for _, r := range []audit.Record{
 		audit.NewDetection(wallet, policy.Decision{Action: policy.ActionFreeze, Reason: "unsigned"}),
@@ -62,7 +62,7 @@ func TestLogsTable(t *testing.T) {
 		{"TIME", "INCIDENT", "EVENT", "RESULT", "DECOY", "PROCESS", "DETAIL"},
 		{"2026-12-26 16:00:00.000", "aaaaaaaa ", "touched (copy)", "freeze", "wallet/exodus", `e\x1b[2Jvil (PID 42)`, "/Users/test/seed.seco to /private/tmp/out; unsigned"},
 		{"2026-12-26 16:00:00.012", "aaaaaaaa ", "freeze", "done", "pid_suspend, 12.0 ms after the touch; note"},
-		{"2026-12-26 18:50:00.000", "bbbbbbbb ", "touched (read)", "alert", "env/dotenv", "Ed (PID 420)", "/Users/test/.env; alert only"},
+		{"2026-12-26 18:50:00.000", "bbbbbbbb ", "touched (read)", "alert", "env/dotenv", "4242 (PID 420)", "/Users/test/copy, a copy of /Users/test/.env; alert only"},
 	} {
 		for _, w := range wants {
 			if !strings.Contains(lines[i], w) {
@@ -91,6 +91,8 @@ func TestLogsFilters(t *testing.T) {
 		"decoy":                 {logsOptions{bait: "dotenv"}, 1},
 		"part of the path":      {logsOptions{bait: "SEED"}, 2},
 		"PID is exact":          {logsOptions{process: "42"}, 2},
+		"numeric executable":    {logsOptions{process: "4242"}, 1},
+		"path of the original":  {logsOptions{bait: "/.env"}, 1},
 		"signing ID":            {logsOptions{process: "example.ed"}, 1},
 		"team ID":               {logsOptions{process: "example123"}, 1},
 		"part of a team ID":     {logsOptions{process: "example12"}, 0},

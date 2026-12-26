@@ -43,7 +43,7 @@ The log is only readable by root, so run this with sudo.`,
 	fl := cmd.Flags()
 	fl.StringVar(&o.since, "since", "", "only records from this time on")
 	fl.StringVar(&o.until, "until", "", "only records before this time")
-	fl.StringVar(&o.bait, "bait", "", "only this decoy or category (exodus, wallet), or paths containing this text")
+	fl.StringVar(&o.bait, "bait", "", "only this decoy or category (exodus, wallet), or paths containing this text (copies of a decoy included)")
 	fl.StringVar(&o.process, "process", "", "only this PID or team ID, or signing IDs and executables containing this text")
 	fl.BoolVar(&o.json, "json", false, "print the records as JSON Lines, for jq")
 	return cmd
@@ -103,6 +103,9 @@ func row(r audit.Record) string {
 	switch {
 	case r.Detection != nil:
 		what, detail = "touched ("+r.Detection.Kind+")", r.Bait
+		if r.Detection.Origin != "" {
+			detail += ", a copy of " + r.Detection.Origin
+		}
 		if r.Detection.DestPath != "" {
 			detail += " to " + r.Detection.DestPath
 		}
@@ -154,12 +157,14 @@ func contains(s, sub string) bool {
 }
 
 func matchesBait(r audit.Record, f string) bool {
-	return f == "" || strings.EqualFold(r.Category, f) || strings.EqualFold(r.Decoy, f) || contains(r.Bait, f)
+	return f == "" || strings.EqualFold(r.Category, f) || strings.EqualFold(r.Decoy, f) || contains(r.Bait, f) ||
+		r.Detection != nil && contains(r.Detection.Origin, f)
 }
 
 func matchesProcess(p event.Process, f string) bool {
 	if pid, err := strconv.Atoi(f); err == nil {
-		return p.PID == pid
+		// Exact, but malware can call itself 4242 too.
+		return p.PID == pid || p.TeamID == f || filepath.Base(p.Executable) == f
 	}
 	return f == "" || strings.EqualFold(p.TeamID, f) || contains(p.SigningID, f) || contains(p.Executable, f)
 }

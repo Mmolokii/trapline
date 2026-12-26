@@ -4,11 +4,13 @@ package audit
 
 import (
 	"bufio"
+	"bytes"
 	"errors"
 	"fmt"
 	"log/slog"
 	"os"
 	"os/exec"
+	"os/signal"
 	"path/filepath"
 	"strings"
 	"syscall"
@@ -132,14 +134,103 @@ func TestCrash(t *testing.T) {
 	}
 }
 
-// Append may only return nil once the record is flushed. A pipe takes the
-// write but can't be flushed.
-func TestAppendReportsAFailedFlush(t *testing.T) {
-	r, w, err := os.Pipe()
-	must(t, err)
-	defer func() { _ = r.Close(); _ = w.Close() }()
-	l := &Log{files: testFiles(t), f: w}
-	if err := l.Append(NewDetection(incident("a"), policy.Decision{})); err == nil || !strings.Contains(err.Error(), "flushing") {
-		t.Errorf("err = %v", err)
+// Append may only return nil once the record is flushed and, for a new file,
+// the directory that names it.
+func TestAppendFlushes(t *testing.T) {
+	f := testFiles(t)
+	f.MaxSize = 1
+	l := open(t, f)
+	var synced []string
+	l.sync = func(f *os.File) error { synced = append(synced, filepath.Base(f.Name())); return f.Sync() }
+	add(t, l, "a")
+	add(t, l, "b") // rotates
+	f.MaxSize, l.files.MaxSize = 1<<20, 1<<20
+	add(t, l, "c")
+	if got := strings.Join(synced, " "); got != "audit.jsonl log audit.jsonl log audit.jsonl" {
+		t.Errorf("flushed %q", got)
 	}
+}
+
+// Rotation is wanted for every record here, and the flush of the file or of
+// the directory keeps failing. The records are reported as unsafe, but
+// every one of them stays readable.
+func TestFailingFlushLosesNothing(t *testing.T) {
+	for _, broken := range []string{"audit.jsonl", "log"} {
+		f := testFiles(t)
+		f.MaxSize, f.Keep = 1, 20
+		l := open(t, f)
+		add(t, l, "0", "1")
+		l.sync = func(f *os.File) error {
+			if filepath.Base(f.Name()) == broken {
+				return errors.New("no")
+			}
+			return nil
+		}
+		expect := "0 1"
+		for i := 2; i < 12; i++ {
+			if err := l.Append(NewDetection(incident(fmt.Sprint(i)), policy.Decision{})); err == nil || !strings.Contains(err.Error(), "flushing") {
+				t.Fatalf("%s: err = %v", broken, err)
+			}
+			expect += fmt.Sprint(" ", i)
+		}
+		want(t, f, expect, 0)
+	}
+}
+
+// The file system takes only part of a record, as when the disk fills up.
+func TestPartialWrite(t *testing.T) {
+	line, _ := encode(NewDetection(incident("a"), policy.Decision{Action: policy.ActionFreeze}))
+	f := testFiles(t)
+	f.MaxSize = int64(9 * len(line))
+	l := open(t, f)
+	add(t, l, "a")
+	var old syscall.Rlimit
+	must(t, syscall.Getrlimit(syscall.RLIMIT_FSIZE, &old))
+	signal.Ignore(syscall.SIGXFSZ)
+	defer signal.Reset(syscall.SIGXFSZ)
+	appendUpTo := func(size int) {
+		t.Helper()
+		must(t, syscall.Setrlimit(syscall.RLIMIT_FSIZE, &syscall.Rlimit{Cur: uint64(size), Max: old.Max}))
+		err := l.Append(NewDetection(incident("x"), policy.Decision{}))
+		must(t, syscall.Setrlimit(syscall.RLIMIT_FSIZE, &old))
+		if err == nil {
+			t.Fatal("not reported")
+		}
+	}
+	appendUpTo(len(line)) // nothing of it is written
+	if l.torn {
+		t.Error("counts as cut, but nothing was written")
+	}
+	appendUpTo(len(line) * 3 / 2) // half of it is
+	if fi, _ := os.Stat(f.Path); fi.Size() != l.size || !l.torn || l.size <= int64(len(line)) {
+		t.Errorf("file has %d bytes, the log thinks %d, torn %v", fi.Size(), l.size, l.torn)
+	}
+	add(t, l, "b", "c")
+	want(t, f, "a b c", 1)
+	if b, _ := os.ReadFile(f.Path); bytes.Contains(b, []byte("\n\n")) {
+		t.Error("blank line in the log")
+	}
+}
+
+// If the log, or its directory, is moved or deleted, the next record goes to
+// a new log instead of a file nobody will find.
+func TestLogMovedAway(t *testing.T) {
+	f := testFiles(t)
+	l := open(t, f)
+	add(t, l, "a")
+	must(t, os.Rename(f.Path, f.Path+".old"))
+	add(t, l, "b")
+	want(t, f, "b", 0)
+	must(t, os.Remove(f.Path))
+	add(t, l, "c", "d")
+	want(t, f, "c d", 0)
+	// Replaced by another file.
+	must(t, os.Rename(f.Path, f.Path+".old"))
+	must(t, os.WriteFile(f.Path, nil, 0o600))
+	add(t, l, "e")
+	want(t, f, "e", 0)
+	dir := filepath.Dir(f.Path)
+	must(t, os.Rename(dir, dir+"2"))
+	add(t, l, "f")
+	want(t, f, "f", 0)
 }
