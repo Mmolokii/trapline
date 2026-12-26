@@ -312,7 +312,7 @@ func encode(r Record) ([]byte, error) {
 // from. It returns how many lines it couldn't read: a crash leaves one. If
 // there is no log the error is fs.ErrNotExist.
 func (f Files) Read(visit func(r Record, line []byte) error) (skipped int, err error) {
-	files, err := f.openAll()
+	files, err := f.openAll(openTrusted)
 	defer func() {
 		for _, file := range files {
 			_ = file.Close()
@@ -331,38 +331,62 @@ func (f Files) Read(visit func(r Record, line []byte) error) (skipped int, err e
 	return skipped, nil
 }
 
-// openAll opens the files, newest first. In that order a rotation in the
-// meantime makes a file turn up twice, which is noticed, but never go
-// missing. (Two rotations within that moment could put files out of order.)
-func (f Files) openAll() ([]*os.File, error) {
-	var files []*os.File
-	var infos []os.FileInfo
-next:
-	for i := 0; i <= f.Keep; i++ {
-		file, err := openTrusted(f.name(i), f.Owner, false)
+var errKeepsRotating = errors.New("the audit log was rotated every time it was opened; try again")
+
+const openAttempts = 100
+
+// openAll opens the files, newest first. If a rotation moved any of them in
+// the meantime it starts again, or records could be missing or out of order.
+func (f Files) openAll(open opener) ([]*os.File, error) {
+	for range openAttempts {
+		files, same, err := f.tryOpenAll(open)
+		if err == nil && same && len(files) > 0 {
+			return files, nil
+		}
+		for _, file := range files {
+			_ = file.Close()
+		}
+		if err != nil {
+			return nil, err
+		}
+		if same {
+			return nil, &fs.PathError{Op: "open", Path: f.Path, Err: fs.ErrNotExist}
+		}
+	}
+	return nil, errKeepsRotating
+}
+
+// opener is openTrusted, except in tests.
+type opener func(path string, owner int, write bool) (*os.File, error)
+
+// tryOpenAll opens the files, newest first, and says whether every name
+// still leads to the same file, or to none, once all are open. Files only
+// ever move up, so then none has moved.
+func (f Files) tryOpenAll(open opener) (files []*os.File, same bool, err error) {
+	infos := make([]os.FileInfo, f.Keep+1) // nil if there is no such file
+	for i := range infos {
+		file, err := open(f.name(i), f.Owner, false)
 		if errors.Is(err, fs.ErrNotExist) {
 			continue
 		}
 		if err != nil {
-			return files, err
+			return files, false, err
 		}
-		fi, err := file.Stat()
-		if err != nil {
-			_ = file.Close()
-			return files, err
+		files = append(files, file)
+		if infos[i], err = file.Stat(); err != nil {
+			return files, false, err
 		}
-		for _, seen := range infos {
-			if os.SameFile(seen, fi) {
-				_ = file.Close()
-				continue next
-			}
-		}
-		files, infos = append(files, file), append(infos, fi)
 	}
-	if len(files) == 0 {
-		return nil, &fs.PathError{Op: "open", Path: f.Path, Err: fs.ErrNotExist}
+	for i, was := range infos {
+		now, err := os.Lstat(f.name(i))
+		if err != nil && !errors.Is(err, fs.ErrNotExist) {
+			return files, false, err
+		}
+		if (err == nil) != (was != nil) || err == nil && !os.SameFile(was, now) {
+			return files, false, nil
+		}
 	}
-	return files, nil
+	return files, true, nil
 }
 
 func readLines(file io.Reader, visit func(Record, []byte) error) (skipped int, err error) {

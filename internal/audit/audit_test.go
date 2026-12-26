@@ -10,6 +10,7 @@ import (
 	"os"
 	"path/filepath"
 	"reflect"
+	"slices"
 	"strings"
 	"sync"
 	"testing"
@@ -301,6 +302,63 @@ func TestReadDuringRotation(t *testing.T) {
 		if got != strings.Join(expect, " ") || skipped > 1 {
 			t.Fatalf("read %q, %d skipped", got, skipped)
 		}
+	}
+}
+
+// Any number of rotations can happen between opening two of the files.
+func TestReadDuringSeveralRotations(t *testing.T) {
+	for rotations := 1; rotations <= 4; rotations++ {
+		for at := 0; at <= 3; at++ {
+			f := testFiles(t)
+			f.MaxSize, f.Keep = 1, 20
+			l := open(t, f)
+			add(t, l, "0", "1", "2", "3")
+			next, opened := 4, 0
+			files, err := f.openAll(func(path string, owner int, write bool) (*os.File, error) {
+				if opened == at {
+					for range rotations {
+						add(t, l, fmt.Sprint(next))
+						next++
+					}
+				}
+				opened++
+				return openTrusted(path, owner, write)
+			})
+			if err != nil {
+				t.Fatal(err)
+			}
+			var got []string
+			for i := len(files) - 1; i >= 0; i-- {
+				_, _ = readLines(files[i], func(r Record, _ []byte) error { got = append(got, r.ID); return nil })
+				_ = files[i].Close()
+			}
+			var expect []string
+			for i := range next {
+				expect = append(expect, fmt.Sprint(i))
+			}
+			if !slices.Equal(got, expect) {
+				t.Errorf("%d rotations before open %d: read %v", rotations, at, got)
+			}
+		}
+	}
+}
+
+// A log that never holds still is an error, not a jumbled answer.
+func TestReadGivesUp(t *testing.T) {
+	f := testFiles(t)
+	f.MaxSize, f.Keep = 1, 2
+	l := open(t, f)
+	add(t, l, "0")
+	opened := 0
+	files, err := f.openAll(func(path string, owner int, write bool) (*os.File, error) {
+		if path == f.name(1) {
+			add(t, l, "x")
+		}
+		opened++
+		return openTrusted(path, owner, write)
+	})
+	if !errors.Is(err, errKeepsRotating) || files != nil || opened != 3*openAttempts {
+		t.Errorf("%d files, %v after %d opens", len(files), err, opened)
 	}
 }
 
