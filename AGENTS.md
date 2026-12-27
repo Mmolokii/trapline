@@ -61,7 +61,7 @@ Test files: `*_test.go` (unit, no OS side effects, run everywhere), `*_darwin_te
 | Rule | Enforced by |
 |---|---|
 | gofumpt + goimports formatting; vet, staticcheck, gosec, revive, errorlint and more | `make lint` (`.golangci.yml`) |
-| Per-package coverage minimums: 90% for `detect`, `policy`, `respond`, `bait`, `config`, `ipc`, `daemon`; 80% elsewhere; a package without tests fails unless exempted with a reason | `make test` (`tools/covercheck`, `coverage-tiers.json`) |
+| Per-package coverage minimums: 90% for `detect`, `policy`, `respond`, `bait`, `config`, `ipc`, `daemon`, `notify`; 80% elsewhere; a package without tests fails unless exempted with a reason | `make test` (`tools/covercheck`, `coverage-tiers.json`) |
 | `event`, `source` (and future detection and policy packages) have no OS-specific code | `make portable` (`PORTABLE_PKGS` in the Makefile) |
 | `go.mod`/`go.sum` tidy and verified | `make mod-check` |
 | No known vulnerable code paths | `make vuln`, `security.yml` |
