@@ -224,6 +224,20 @@ type noPlatform struct{ respond.Platform }
 
 func (noPlatform) Inspect(int) (respond.Live, error) { return respond.Live{}, detect.ErrNoProcess }
 
+func TestUserNames(t *testing.T) {
+	home, err := os.UserHomeDir()
+	if err != nil {
+		t.Fatal(err)
+	}
+	names, dir := userNames(uint32(os.Getuid())) //nolint:gosec // G115: a uid fits
+	if len(names) != 2 || names[0] == "" || dir != home {
+		t.Errorf("%d names, home found: %v", len(names), dir == home)
+	}
+	if names, dir := userNames(4_000_000_000); names != nil || dir != "" {
+		t.Errorf("a user that doesn't exist: %v, %q", names, dir)
+	}
+}
+
 func TestLiveDaemonDeps(t *testing.T) {
 	d := liveDaemonDeps()
 	if os.Getppid() != 1 && d.ownLog != nil {

@@ -64,8 +64,17 @@ type Recorder interface {
 	Append(r audit.Record) error
 }
 
+// Notifier passes alerts on to services outside this Mac.
+type Notifier interface {
+	// Send must not block.
+	Send(detection audit.Record, actions []audit.Record)
+	// Failing returns what is wrong with each service that can't be
+	// reached, by its name.
+	Failing() map[string]string
+}
+
 // Options are what the daemon runs on. Every field is needed, except
-// Build, GrantFile, Notarization, Frozen and Listener.
+// Build, GrantFile, Notarization, Notify, Frozen and Listener.
 type Options struct {
 	Version string
 	// Build is the daemon's own code hash, and GrantFile is where it notes
@@ -83,6 +92,7 @@ type Options struct {
 	Self         *policy.Self
 	Notarization policy.NotarizationChecker
 	Audit        Recorder
+	Notify       Notifier
 	// Frozen are the freezes from before a restart (audit.Files.Frozen).
 	Frozen []audit.Record
 	// Listener is where clients connect, and Access says what each may do.
@@ -282,9 +292,15 @@ func (d *Daemon) handle(ctx context.Context, j job) {
 	})
 	// No paths: they hold the user's name. The audit log has them.
 	d.log.Info("incident", "id", inc.ID, "decoy", inc.Decoy, "kind", inc.Kind, "pid", inc.Process.PID, "action", verdict.Action, "reason", verdict.Reason)
-	d.record(audit.NewDetection(inc, verdict))
-	for _, o := range outcomes {
-		d.record(audit.NewAction(inc, o))
+	detection := audit.NewDetection(inc, verdict)
+	d.record(detection)
+	actions := make([]audit.Record, len(outcomes))
+	for i, o := range outcomes {
+		actions[i] = audit.NewAction(inc, o)
+		d.record(actions[i])
+	}
+	if d.o.Notify != nil && verdict.Action != policy.ActionObserve {
+		d.o.Notify.Send(detection, actions)
 	}
 }
 
