@@ -176,6 +176,7 @@ M2's definition of done is met: five categories planted on a real Mac, remove le
   - **Planting.** No alerts. Spotlight opened every new bait (14 opens, allowed) and Trapline's 24 opens were recognised as its own by cdhash.
   - **Found on the way.** Go's linker signs ad-hoc builds with the identifier `a.out`, so only the cdhash identifies a dev build. `codesign -dv` doesn't print the cdhash; `-dvvv` does. `cp -c` reads before cloning, so dedupe makes one incident.
   - **Not covered.** A Finder spacebar preview, which renders in `QuickLookUIService`, isn't recorded. The 24-hour measurement of who touches the bait folders moved to #89
+- **#89**: 24 hours of ordinary use on the author's Mac. One program touched a decoy: a Chromium-family browser read two files of the Opera profile, once. Enforcing mode would have frozen it ([results](docs/performance.md#who-touches-the-decoys-in-a-day-m3-89))
 
 ## M6 status
 
