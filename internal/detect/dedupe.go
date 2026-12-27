@@ -24,6 +24,9 @@ type dedupeKey struct {
 	pid    int
 	pidver uint32
 	bait   string
+	// The process woken, for KindUnfreeze.
+	target    int
+	targetVer uint32
 }
 
 // NewDeduper returns a Deduper with the given window.
@@ -38,7 +41,10 @@ func (d *Deduper) First(h Hit) bool {
 	d.mu.Lock()
 	defer d.mu.Unlock()
 	t := h.Event.Time
-	k := dedupeKey{h.Event.Process.PID, h.Event.Process.PIDVersion, h.Bait.Root()}
+	k := dedupeKey{pid: h.Event.Process.PID, pidver: h.Event.Process.PIDVersion, bait: h.Bait.Root()}
+	if tp := h.Event.Target; tp != nil {
+		k.target, k.targetVer = tp.PID, tp.PIDVersion
+	}
 	d.prune(t)
 	if start, ok := d.started[k]; ok && t.Sub(start) < d.window {
 		return false

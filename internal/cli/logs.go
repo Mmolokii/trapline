@@ -109,6 +109,10 @@ func row(r audit.Record) string {
 		if r.Detection.DestPath != "" {
 			detail += " to " + r.Detection.DestPath
 		}
+		if t := r.Detection.Target; t != nil {
+			what = "tampered (" + r.Detection.Kind + ")"
+			detail = fmt.Sprintf("tried to wake frozen PID %d (%s)", t.PID, r.Bait)
+		}
 		if r.Decision != nil {
 			result = string(r.Decision.Action)
 			detail += "; " + r.Decision.Reason

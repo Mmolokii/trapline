@@ -105,6 +105,7 @@ M2's definition of done is met: five categories planted on a real Mac, remove le
 
 ## Decisions pending (the author's)
 
+- How the daemon tells an admin from malware running as that admin (threat T17), before #33.
 - Apple Developer Program membership (USD 99/yr): needed for a signed, notarized `.pkg` in M7, and for an Endpoint Security entitlement request later.
 
 ## Known issues
@@ -145,6 +146,12 @@ M2's definition of done is met: five categories planted on a real Mac, remove le
   - **`trapline logs`** filters by time, decoy and process, and escapes hostile file names. `--json` prints the lines as they are, for `jq`.
   - 50 deliberate bugs caught; tests were added for the ones earlier runs missed.
   - **Review before the PR** found that a rotation whose directory flush kept failing wiped the whole log. Fixed, with a test that fails every flush
+- **#28**: waking a process Trapline froze is an incident (threat model T3).
+  - **What counts**: SIGCONT and `pid_resume` from anyone but Trapline, sent after the freeze. An unknown kind of `proc_suspend_resume` counts too.
+  - **Frozen again** if the attempt worked, for every attempt and before deduplication, with a second look 20 ms later because an event can arrive before its effect.
+  - **Watched until it's let go or gone**, also when a freeze or resume fails.
+  - **Against the sender**: category `tamper`, tied to the first incident, then the normal policy and freeze. One incident per sender and frozen process within the dedupe window
+  - **Review before the PR** found six problems, among them that one failed freeze ended the watch and that attempts during a freeze were missed. All fixed, with tests. 34 deliberate bugs caught
 
 ## M3 status
 
@@ -169,3 +176,12 @@ M2's definition of done is met: five categories planted on a real Mac, remove le
   - **Planting.** No alerts. Spotlight opened every new bait (14 opens, allowed) and Trapline's 24 opens were recognised as its own by cdhash.
   - **Found on the way.** Go's linker signs ad-hoc builds with the identifier `a.out`, so only the cdhash identifies a dev build. `codesign -dv` doesn't print the cdhash; `-dvvv` does. `cp -c` reads before cloning, so dedupe makes one incident.
   - **Not covered.** A Finder spacebar preview, which renders in `QuickLookUIService`, isn't recorded. The 24-hour measurement of who touches the bait folders moved to #89
+
+## M5 status
+
+**Done**
+- **#30**: the daemon's socket (`internal/ipc`). Nothing serves it until the daemon (#31).
+  - **Who is asking** comes from the kernel, and what they may do is looked up for every request, so a user who loses admin rights or the console loses access at once.
+  - **Fails closed**: a method that doesn't say what it needs is a change, and a failed lookup is no access.
+  - **Tests**: the real socket on macOS, every refusal, and a fuzz test (627,044 inputs in 40 s, no failure). Coverage 94.2%, 32 deliberate bugs caught.
+  - **Open** (threat T17): most Mac users are admins, so malware running as one could ask for a change. Needs a decision before #33
