@@ -9,6 +9,7 @@ import (
 	"io"
 	"log/slog"
 	"os/exec"
+	"runtime/debug"
 	"strings"
 	"sync"
 	"time"
@@ -35,6 +36,10 @@ const (
 	maxLineBytes   = 4 << 20  // a longer line is dropped and counted
 	maxStderrBytes = 64 << 10 // kept for classification and Health.Detail
 	maxDetailBytes = 1 << 10
+
+	// lossShownFor is how long the source stays degraded after events were
+	// lost. Health.Dropped keeps counting them.
+	lossShownFor = time.Minute
 )
 
 // Config configures a live eslogger source. Zero fields take the defaults.
@@ -46,6 +51,10 @@ type Config struct {
 	// Keep, if set, sees every raw line before it's decoded and returns
 	// false to drop it cheaply. This is where the prefilter goes (#8).
 	Keep func(line []byte) bool
+	// Handle, if set, sees every decoded event before the next line goes to
+	// Keep, so it can change what Keep looks for. It returns whether to
+	// deliver the event on the Events channel too.
+	Handle func(e event.Event) bool
 	// Logger receives lifecycle logs (starts, exits, restart gaps). Default:
 	// slog.Default().
 	Logger *slog.Logger
@@ -128,6 +137,7 @@ type Source struct {
 	mu     sync.Mutex
 	health source.Health
 	seq    uint64
+	lostAt time.Time // when events were last found missing
 }
 
 var _ source.Source = (*Source)(nil)
@@ -184,12 +194,14 @@ func (s *Source) setState(state source.State, reason source.Reason, detail strin
 
 // markHealthy moves Starting (or a restart's Degraded/Failed) to Healthy, but
 // leaves a decode-error degradation in place: that means eslogger's format
-// has parts the decoder doesn't understand, which a restart won't fix.
+// has parts the decoder doesn't understand, which a restart won't fix. Lost
+// events stay visible for lossShownFor.
 func (s *Source) markHealthy() {
 	s.mu.Lock()
 	defer s.mu.Unlock()
 	if s.health.State == source.StateHealthy ||
-		(s.health.State == source.StateDegraded && s.health.Reason == source.ReasonDecodeError) {
+		(s.health.State == source.StateDegraded && s.health.Reason == source.ReasonDecodeError) ||
+		(!s.lostAt.IsZero() && time.Since(s.lostAt) < lossShownFor) {
 		return
 	}
 	s.health.State, s.health.Reason, s.health.Detail, s.health.Since = source.StateHealthy, source.ReasonNone, "", time.Now()
@@ -346,6 +358,11 @@ func (s *Source) runOnce(ctx context.Context) runResult {
 
 func (s *Source) readLines(ctx context.Context, r io.Reader) {
 	br := bufio.NewReaderSize(r, 64<<10)
+	var seq sequence
+	tooLong := func() {
+		seq.skipped++
+		s.drop("line longer than 4 MiB")
+	}
 	var long bool // inside a line that exceeded maxLineBytes
 	var buf []byte
 	for {
@@ -356,7 +373,7 @@ func (s *Source) readLines(ctx context.Context, r io.Reader) {
 				buf = append(buf, chunk...)
 				if len(buf) > maxLineBytes {
 					long, buf = true, buf[:0]
-					s.drop("line longer than 4 MiB")
+					tooLong()
 				}
 			}
 			continue
@@ -376,13 +393,16 @@ func (s *Source) readLines(ctx context.Context, r io.Reader) {
 		}
 		// The limit can also be crossed by the final, newline-ending piece.
 		if len(line) > maxLineBytes {
-			s.drop("line longer than 4 MiB")
+			tooLong()
 			if err != nil {
 				return
 			}
 			continue
 		}
-		s.handleLine(ctx, bytes.TrimRight(line, "\r\n"))
+		if n := seq.lost(line); n > 0 { // before the prefilter discards the line
+			s.lost(n)
+		}
+		s.guardLine(ctx, bytes.TrimRight(line, "\r\n"))
 		if err != nil {
 			return
 		}
@@ -395,6 +415,34 @@ func (s *Source) drop(why string) {
 	n := s.health.Dropped
 	s.mu.Unlock()
 	s.setState(source.StateDegraded, source.ReasonDecodeError, fmt.Sprintf("%d line(s) dropped; last: %s", n, why))
+}
+
+// lost records that macOS lost n events. One of them could have been on a
+// bait.
+func (s *Source) lost(n uint64) {
+	s.mu.Lock()
+	s.health.Dropped += n
+	total, first := s.health.Dropped, time.Since(s.lostAt) >= lossShownFor
+	s.lostAt = time.Now()
+	decodeError := s.health.Reason == source.ReasonDecodeError
+	s.mu.Unlock()
+	if first { // under load this can happen many times a second
+		s.log.Warn("macOS lost events before eslogger could deliver them", "lost", n, "dropped_total", total)
+	}
+	if !decodeError { // which needs fixing, and doesn't pass
+		s.setState(source.StateDegraded, source.ReasonDropped, fmt.Sprintf("%d event(s) lost so far; a touched decoy may have gone unnoticed", total))
+	}
+}
+
+// guardLine handles a line. A panic costs that line, not the daemon.
+func (s *Source) guardLine(ctx context.Context, line []byte) {
+	defer func() {
+		if p := recover(); p != nil {
+			s.drop("a panic while decoding")
+			s.log.Error("recovered from a panic; this line was dropped", "panic", fmt.Sprint(p), "stack", string(debug.Stack()))
+		}
+	}()
+	s.handleLine(ctx, line)
 }
 
 func (s *Source) handleLine(ctx context.Context, line []byte) {
@@ -415,6 +463,12 @@ func (s *Source) handleLine(ctx context.Context, line []byte) {
 	s.seq++
 	e.Seq = s.seq
 	s.mu.Unlock()
+	if s.cfg.Handle != nil && !s.cfg.Handle(e) {
+		s.mu.Lock()
+		s.health.Delivered++
+		s.mu.Unlock()
+		return
+	}
 	select {
 	case s.events <- e:
 		s.mu.Lock()

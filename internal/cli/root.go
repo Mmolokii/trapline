@@ -4,8 +4,11 @@ package cli
 
 import (
 	"io"
+	"time"
 
 	"github.com/spf13/cobra"
+
+	"github.com/Mmolokii/trapline/internal/audit"
 )
 
 // NewRootCommand builds the `trapline` command tree. Output goes to out and
@@ -19,7 +22,8 @@ func NewRootCommand(out, errOut io.Writer) *cobra.Command {
 to open them. When a process does, Trapline identifies it, freezes it and
 tells you.
 
-Trapline is pre-alpha: detection and response land in milestones M1 to M5.
+Trapline is pre-alpha: "trapline daemon" detects and freezes, but there is no
+installer and there are no alerts yet.
 See https://github.com/Mmolokii/trapline/blob/main/PROGRESS.md`,
 		SilenceUsage:  true,
 		SilenceErrors: true,
@@ -29,5 +33,7 @@ See https://github.com/Mmolokii/trapline/blob/main/PROGRESS.md`,
 	root.AddCommand(newVersionCommand())
 	root.AddCommand(newDebugCommand(liveDebugDeps()))
 	root.AddCommand(newBaitsCommand(liveBaitsDeps()))
+	root.AddCommand(newLogsCommand(audit.Default(), time.Now))
+	root.AddCommand(newDaemonCommand(liveDaemonDeps()))
 	return root
 }

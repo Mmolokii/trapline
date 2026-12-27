@@ -39,7 +39,7 @@ func (c *stepClock) Eslogger() (time.Duration, error) { return c.Self() }
 func fakeMeasureDeps(t *testing.T, dir string) (measureDeps, *int) {
 	t.Helper()
 	loadRate := new(int)
-	line := []byte(`{"event_type":10,"time":"2026-11-29T00:00:00Z","global_seq_num":1,"process":{"audit_token":{"pid":1,"pidversion":1,"euid":0},"executable":{"path":"/bin/x"},"signing_id":"x"},"event":{"open":{"fflag":1,"file":{"path":"\/x\/y"}}}}`)
+	line := []byte(`{"event_type":10,"time":"2026-11-29T00:00:00Z","global_seq_num":1,"process":{"audit_token":{"pid":1,"pidversion":1,"euid":0},"executable":{"path":"/bin/x"},"signing_id":"x","codesigning_flags":1},"event":{"open":{"fflag":1,"file":{"path":"\/x\/y"}}}}`)
 	return measureDeps{
 		euid: func() int { return 0 },
 		start: func(ctx context.Context, cfg eslogger.Config) (source.Source, error) {

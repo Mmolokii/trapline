@@ -25,6 +25,21 @@
       "pattern": "internal/config/...",
       "min": 90,
       "why": "the root daemon trusts it to choose the mode and which baits to plant; refusing an unsafe file lives here"
+    },
+    {
+      "pattern": "internal/daemon/...",
+      "min": 90,
+      "why": "connects detection to freezing; a mistake here means a touch goes unnoticed"
+    },
+    {
+      "pattern": "internal/ipc/...",
+      "min": 90,
+      "why": "decides which user may tell the root daemon what to do (ADR 0004)"
+    },
+    {
+      "pattern": "internal/notify/...",
+      "min": 90,
+      "why": "sends data off this Mac: redaction and keeping secrets out of the logs live here"
     }
   ],
   "exempt": {

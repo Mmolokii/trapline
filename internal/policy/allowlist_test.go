@@ -10,7 +10,7 @@ import (
 const mdsPath = "/System/Library/Frameworks/CoreServices.framework/Versions/A/Frameworks/Metadata.framework/Versions/A/Support/mds"
 
 func apple(signingID string) event.Process {
-	return event.Process{PID: 363, PIDVersion: 1, Executable: "/System/x", SigningID: signingID, PlatformBinary: true}
+	return event.Process{PID: 363, PIDVersion: 1, Executable: "/System/x", SigningID: signingID, PlatformBinary: true, SignatureValid: true}
 }
 
 func TestDefaultAllowlistCoversAppleServicesThatReadEveryFile(t *testing.T) {
@@ -34,9 +34,9 @@ func TestAllowlistNeverMatchesByPathOrName(t *testing.T) {
 	a := DefaultAllowlist()
 	cases := map[string]event.Process{
 		// The ADR 0005 case: a non-platform binary dressed up as Spotlight.
-		"mds's path, not a platform binary":            {Executable: mdsPath, SigningID: "com.apple.mds", PlatformBinary: false},
-		"mds's name, ad-hoc signed":                    {Executable: "/private/tmp/mds", SigningID: "mds", PlatformBinary: false},
-		"Apple's ID with a team, not platform":         {Executable: "/Applications/X.app/x", SigningID: "com.apple.mds", TeamID: "ABCDE12345"},
+		"mds's path, not a platform binary":            {Executable: mdsPath, SigningID: "com.apple.mds", SignatureValid: true},
+		"mds's name, ad-hoc signed":                    {Executable: "/private/tmp/mds", SigningID: "mds", SignatureValid: true},
+		"Apple's ID with a team, not platform":         {Executable: "/Applications/X.app/x", SigningID: "com.apple.mds", TeamID: "ABCDE12345", SignatureValid: true},
 		"a platform binary that isn't on the list":     apple("com.apple.osascript"),
 		"the spacebar preview (reported, not ignored)": apple("com.apple.quicklook.QuickLookUIService"),
 		"unsigned": {Executable: mdsPath},
@@ -56,15 +56,19 @@ func TestRuleMatching(t *testing.T) {
 		p    event.Process
 		want bool
 	}{
-		{team, event.Process{SigningID: "com.1password.1password", TeamID: "2BUA8C4S2C"}, true},
-		{team, event.Process{SigningID: "com.1password.1password", TeamID: "OTHERTEAM1"}, false},
-		{team, event.Process{SigningID: "com.1password.1password"}, false}, // ad-hoc copy of the ID
-		{team, event.Process{SigningID: "com.other", TeamID: "2BUA8C4S2C"}, false},
-		{hash, event.Process{CDHash: "abcdef0123456789abcdef0123456789abcdef01"}, true}, // hex case doesn't matter
-		{hash, event.Process{CDHash: "0000000000000000000000000000000000000000"}, false},
+		{team, event.Process{SigningID: "com.1password.1password", TeamID: "2BUA8C4S2C", SignatureValid: true}, true},
+		{team, event.Process{SigningID: "com.1password.1password", TeamID: "OTHERTEAM1", SignatureValid: true}, false},
+		{team, event.Process{SigningID: "com.1password.1password", SignatureValid: true}, false}, // ad-hoc copy of the ID
+		{team, event.Process{SigningID: "com.other", TeamID: "2BUA8C4S2C", SignatureValid: true}, false},
+		{hash, event.Process{CDHash: "abcdef0123456789abcdef0123456789abcdef01", SignatureValid: true}, true}, // hex case doesn't matter
+		{hash, event.Process{CDHash: "0000000000000000000000000000000000000000", SignatureValid: true}, false},
 		{hash, event.Process{}, false},
+		// Tampered with while running: the identity is there but not valid.
+		{team, event.Process{SigningID: "com.1password.1password", TeamID: "2BUA8C4S2C"}, false},
+		{hash, event.Process{CDHash: "abcdef0123456789abcdef0123456789abcdef01"}, false},
+		{Rule{Name: "Spotlight", SigningID: "com.apple.mds", PlatformBinary: true}, event.Process{SigningID: "com.apple.mds", PlatformBinary: true}, false},
 		{Rule{Name: "empty"}, event.Process{}, false},
-		{Rule{Name: "ID only", SigningID: "x"}, event.Process{SigningID: "x"}, false},
+		{Rule{Name: "ID only", SigningID: "x"}, event.Process{SigningID: "x", SignatureValid: true}, false},
 	}
 	for i, c := range cases {
 		if got := c.r.Matches(c.p); got != c.want {

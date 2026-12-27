@@ -34,6 +34,10 @@ type Options struct {
 	// skip it, exactly as eslogger.Config.Keep does for the live source.
 	// Skipped lines aren't errors and aren't counted as dropped.
 	Keep func(line []byte) bool
+	// Handle, if set, sees each decoded event before the next line goes to
+	// Keep, and returns whether to deliver it, exactly as
+	// eslogger.Config.Handle does.
+	Handle func(e event.Event) bool
 }
 
 // Source replays one recording. It implements source.Source.
@@ -76,7 +80,7 @@ func New(ctx context.Context, r io.Reader, opts Options) *Source {
 		done:   make(chan struct{}),
 		health: source.Health{State: source.StateStarting, Since: time.Now()},
 	}
-	go s.run(ctx, r, opts.Speed, opts.Keep)
+	go s.run(ctx, r, opts.Speed, opts.Keep, opts.Handle)
 	return s
 }
 
@@ -117,7 +121,7 @@ func (s *Source) setState(state source.State, reason source.Reason, detail strin
 	s.health.State, s.health.Reason, s.health.Detail = state, reason, detail
 }
 
-func (s *Source) run(ctx context.Context, r io.Reader, speed float64, keep func([]byte) bool) {
+func (s *Source) run(ctx context.Context, r io.Reader, speed float64, keep func([]byte) bool, handle func(event.Event) bool) {
 	defer close(s.done)
 	defer close(s.events)
 
@@ -161,14 +165,13 @@ func (s *Source) run(ctx context.Context, r io.Reader, speed float64, keep func(
 				}
 			}
 		}
+		if handle != nil && !handle(e) {
+			s.delivered()
+			continue
+		}
 		select {
 		case s.events <- e:
-			s.mu.Lock()
-			s.health.Delivered++
-			if s.health.State == source.StateStarting {
-				s.health.State, s.health.Since = source.StateHealthy, time.Now()
-			}
-			s.mu.Unlock()
+			s.delivered()
 		case <-ctx.Done():
 			s.stop(ctx)
 			return
@@ -186,6 +189,15 @@ func (s *Source) run(ctx context.Context, r io.Reader, speed float64, keep func(
 		return
 	}
 	s.setState(source.StateStopped, source.ReasonInputExhausted, "")
+}
+
+func (s *Source) delivered() {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	s.health.Delivered++
+	if s.health.State == source.StateStarting {
+		s.health.State, s.health.Since = source.StateHealthy, time.Now()
+	}
 }
 
 func (s *Source) stop(ctx context.Context) {

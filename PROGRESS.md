@@ -1,6 +1,6 @@
 # Progress
 
-_Last updated: 2026-12-24_ · **Build mode** (no learner tasks)
+_Last updated: 2026-12-26_ · **Build mode** (no learner tasks)
 
 > Narrative status. The [Trapline board](https://github.com/users/Mmolokii/projects/6) and its issues are the system of record for individual pieces of work. The plan is [docs/BUILD_PROMPT.md](docs/BUILD_PROMPT.md).
 
@@ -12,10 +12,10 @@ _Last updated: 2026-12-24_ · **Build mode** (no learner tasks)
 | M1 · Event source | ✅ Done (#10 closes it) |
 | M2 · Bait engine | ✅ Done (closing real-Mac run, 2026-12-01) |
 | M3 · Detection | 🟡 In progress |
-| M4 · Response | ⚪ Not started |
-| M5 · Daemon, IPC and CLI | ⚪ Not started |
+| M4 · Response | 🟡 In progress |
+| M5 · Daemon, IPC and CLI | 🟡 In progress |
 | M5.5 · Dogfood week | ⚪ Not started |
-| M6 · Alerts and UX | ⚪ Not started |
+| M6 · Alerts and UX | 🟡 In progress |
 | M7 · Packaging and release | ⚪ Not started |
 | M8 · Hardening and v1.0 | ⚪ Not started |
 
@@ -105,11 +105,53 @@ M2's definition of done is met: five categories planted on a real Mac, remove le
 
 ## Decisions pending (the author's)
 
+- How the daemon tells an admin from malware running as that admin (threat T17), before #33.
 - Apple Developer Program membership (USD 99/yr): needed for a signed, notarized `.pkg` in M7, and for an Endpoint Security entitlement request later.
 
 ## Known issues
 
 - None yet.
+
+## M4 status
+
+**Plan:** #25 policy engine, #26 responder, #27 audit log, #28 unfreeze detection, #29 latency measurement, plus two found in #25: #100 notarization check and #101 invalidated signatures.
+
+**Done**
+- **#25**: `policy.Decide`, a pure function of the process, severity, notarization, mode and allowlist.
+  - **Learning** alerts on everything not allowed and freezes unsigned, ad-hoc signed and not-notarized code. **Enforcing** freezes everything not allowed. A category with alert severity (`env`) never freezes in either mode.
+  - **Interpreters.** Shells and interpreters can't be allowed, by signing ID or by cdhash, from any vendor or version.
+  - **Fails closed** on a missing signing ID or cdhash, an all-zero cdhash, and an unknown mode or severity.
+  - **Tests.** Table-driven, plus every process in the recorded fixtures. Coverage 98.8%, 19 deliberate bugs caught.
+- **#101**: a process whose signature is no longer valid has no identity.
+  - **Decoder** reads `codesigning_flags` (its absence is a decode error) and sets `signature_valid` from `CS_VALID`.
+  - **Policy**: such a process matches no allowlist rule, is frozen in learning mode, and is never taken for one of Trapline's own, even if its PID is registered.
+  - **Checked.** Every recorded process has the flag set, and so did all 862 processes readable on a Mac16,12 with macOS 27.2.1, so ordinary software isn't affected. 10 of 10 deliberate bugs caught.
+  - **Not seen live.** A signed test program changed on disk was killed by macOS 27.2.1 before it could run on with the flag cleared, so that case rests on Apple's header and on tests
+- **#100**: learning mode now freezes team-signed code that isn't notarized.
+  - **`policy.DecideChecked`** asks only when the answer can change the action, for at most 2 s. A failure or timeout alerts, with the reason.
+  - **The check** is on the running process (PID and pidversion) through Security.framework. `codesign -R` can't do this: on a running process it reports "requirement not met" for everything.
+  - **App Store apps** count as notarized; they aren't, so Word's widget would have been frozen.
+  - **Online lookup.** 35 of 43 team-signed command-line programs on the test Mac looked un-notarized offline. For 31 of them Apple had a ticket, so an offline "no" is followed by one online lookup.
+  - **Cost.** About 2 ms offline, 0.3–0.4 s when Apple is asked ([performance.md](docs/performance.md))
+- **#26**: the responder freezes, resumes and kills (`internal/respond`, `darwin.Control`). Nothing calls it until the daemon (M5).
+  - **Right process or nothing.** The PID and pidversion are checked before every action, and again after `pid_suspend`, which takes only a PID.
+  - **Confirmed.** A freeze counts once the task's suspend count shows it (the state in `ps` doesn't change), a kill once the process is gone.
+  - **Protected.** PID 0 and 1, Trapline's own processes and 29 critical Apple services are never frozen or killed.
+  - **Freeze scope.** The offender, then its ancestors up to the first platform binary or allowed program, each judged by the policy.
+  - **Live as root** (`make e2e-respond`) on macOS 27.2.1 with SIP enabled, and on the macOS 26 and 15 runners: `pid_suspend` froze the process, SIGCONT didn't wake it, resume did, and kill worked while frozen. Coverage 94.9%, 32 deliberate bugs caught
+- **#27**: the audit log (`internal/audit`) and `trapline logs`. The daemon starts writing to it in M5.
+  - **One line per detection and per action**, each readable on its own and flushed to disk before `Append` returns: 3.8 ms per record on the M4 ([performance.md](docs/performance.md)), so the daemon must freeze before it logs.
+  - **Crash test.** The writer is killed with SIGKILL, once halfway through a record and five times at other moments. Every record it had reported as written was read back, and the log could be continued.
+  - **Rotation** at 10 MB with 5 older files. An interrupted or failed rotation loses nothing, and a log that was moved or deleted is started again.
+  - **`trapline logs`** filters by time, decoy and process, and escapes hostile file names. `--json` prints the lines as they are, for `jq`.
+  - 50 deliberate bugs caught; tests were added for the ones earlier runs missed.
+  - **Review before the PR** found that a rotation whose directory flush kept failing wiped the whole log. Fixed, with a test that fails every flush
+- **#28**: waking a process Trapline froze is an incident (threat model T3).
+  - **What counts**: SIGCONT and `pid_resume` from anyone but Trapline, sent after the freeze. An unknown kind of `proc_suspend_resume` counts too.
+  - **Frozen again** if the attempt worked, for every attempt and before deduplication, with a second look 20 ms later because an event can arrive before its effect.
+  - **Watched until it's let go or gone**, also when a freeze or resume fails.
+  - **Against the sender**: category `tamper`, tied to the first incident, then the normal policy and freeze. One incident per sender and frozen process within the dedupe window
+  - **Review before the PR** found six problems, among them that one failed freeze ended the watch and that attempts during a freeze were missed. All fixed, with tests. 34 deliberate bugs caught
 
 ## M3 status
 
@@ -134,3 +176,23 @@ M2's definition of done is met: five categories planted on a real Mac, remove le
   - **Planting.** No alerts. Spotlight opened every new bait (14 opens, allowed) and Trapline's 24 opens were recognised as its own by cdhash.
   - **Found on the way.** Go's linker signs ad-hoc builds with the identifier `a.out`, so only the cdhash identifies a dev build. `codesign -dv` doesn't print the cdhash; `-dvvv` does. `cp -c` reads before cloning, so dedupe makes one incident.
   - **Not covered.** A Finder spacebar preview, which renders in `QuickLookUIService`, isn't recorded. The 24-hour measurement of who touches the bait folders moved to #89
+
+## M6 status
+
+**Done**
+- **#43**: alerts can also go to ntfy, Discord or any JSON webhook (`internal/notify`), with user names removed. Tested against local TLS servers, not yet against the real services
+
+## M5 status
+
+**Done**
+- **#113**: a restarted daemon remembers which processes it froze, from the audit log, so waking one is still noticed
+- **#31**: `trapline daemon` (`internal/daemon`) connects everything: a touched decoy is now noticed, its process frozen, and both recorded.
+  - **Freeze first**, then the log. Eight workers, so one slow check with Apple delays nobody else.
+  - **Found while connecting it**: a decoy copied and then opened within one eslogger batch went unseen, because lines were filtered ahead of the matching. Each event is now matched before the next line is read.
+  - **New decoys** are watched within about 2 s, without a restart.
+  - **Tests**: the attacks recorded on macOS 27.2.1 run through every stage into a real audit log; a full queue, a panic, a failing log and a slow shutdown each have one. `make e2e-daemon` runs the real thing as root
+- **#30**: the daemon's socket (`internal/ipc`). Served by the daemon (#31).
+  - **Who is asking** comes from the kernel, and what they may do is looked up for every request, so a user who loses admin rights or the console loses access at once.
+  - **Fails closed**: a method that doesn't say what it needs is a change, and a failed lookup is no access.
+  - **Tests**: the real socket on macOS, every refusal, and a fuzz test (627,044 inputs in 40 s, no failure). Coverage 94.2%, 32 deliberate bugs caught.
+  - **Open** (threat T17): most Mac users are admins, so malware running as one could ask for a change. Needs a decision before #33

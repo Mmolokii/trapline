@@ -12,7 +12,8 @@ Trapline reads one file: `/Library/Application Support/Trapline/config.yaml` ([A
   - it's a regular file, not a symbolic link;
   - both the file and its directory are owned by root;
   - neither is writable by group or others;
-  - it's 64 KiB or less.
+  - it's 64 KiB or less;
+  - only root can read it, if it sets up an alert sink (see [below](#alerts-outside-this-mac)).
 
   Otherwise a program running as you could switch Trapline off by editing it.
 
@@ -33,6 +34,16 @@ learning_days: 7
 freeze_scope: untrusted-ancestors
 baits:
   categories: [wallet, browser, aws, ssh, env]
+sinks:
+  redact_paths: true
+  ntfy:
+    url: ""
+    token: ""
+  discord:
+    url: ""
+  webhook:
+    url: ""
+    token: ""
 ```
 
 ## Keys
@@ -40,11 +51,21 @@ baits:
 | Key | Default | Allowed values | Meaning |
 |---|---|---|---|
 | `version` | `1` | `1` | Version of the file format. |
-| `mode` | `learning` | `learning`, `enforcing` | **learning** alerts on every touch of a bait. It freezes only code that is unsigned, ad-hoc signed or not notarized, so you can allow your legitimate tools first. **enforcing** responds according to each category's severity. Used from M4. |
+| `mode` | `learning` | `learning`, `enforcing` | **learning** alerts on every touch of a bait. It freezes only code that is unsigned, ad-hoc signed or not notarized, so you can allow your legitimate tools first. App Store apps count as notarized. If this Mac doesn't know a program to be notarized, Trapline asks Apple, which sends Apple the hash of the program's code, as Gatekeeper does. **enforcing** freezes anything not allowed. In both modes a category with severity `alert` (only `env`) never freezes anything. Used from M4. |
 | `learning_days` | `7` | 1–90 | How long after install learning mode lasts before Trapline suggests switching to enforcing. Used from M6. |
 | `freeze_scope` | `untrusted-ancestors` | `process`, `untrusted-ancestors` | **process** freezes only the process that touched the bait. **untrusted-ancestors** also freezes its parents that are neither Apple platform binaries nor allowlisted, stopping at the first platform binary (your shell or Terminal is never frozen). Used from M4. |
 | `baits` | | | Settings for the bait engine. |
 | `baits.categories` | all five | `wallet`, `browser`, `aws`, `ssh`, `env`, each listed at most once and at least one in all | Which kinds of decoys to plant. Each category is still skipped wherever the safety rules forbid it ([ADR 0007](adr/0007-bait-safety-rules.md)): `wallet` and `browser` only for apps that aren't installed, and nothing ever overwrites a file. Used from M2. |
+| `sinks` | | | Services outside this Mac that alerts also go to. All are off until you give them a `url`. |
+| `sinks.redact_paths` | `true` | `true`, `false` | Replaces home folders with `~` and user names with `[user]` in what is sent. |
+| `sinks.ntfy` | | | A topic on [ntfy](https://ntfy.sh), for notifications on your phone. |
+| `sinks.ntfy.url` | empty | `https://<server>/<topic>` | On ntfy.sh, anyone who knows a topic's name can read it. Use a long random name, or a token. |
+| `sinks.ntfy.token` | empty | an access token | Sent as `Authorization: Bearer`. |
+| `sinks.discord` | | | A Discord channel. |
+| `sinks.discord.url` | empty | `https://discord.com/api/webhooks/…` | In Discord: Edit Channel → Integrations → Webhooks → Copy Webhook URL. |
+| `sinks.webhook` | | | Any service that accepts a JSON `POST`. |
+| `sinks.webhook.url` | empty | `https://…` | |
+| `sinks.webhook.token` | empty | any token | Sent as `Authorization: Bearer`. |
 
 ### Categories
 
@@ -55,3 +76,48 @@ baits:
 | `aws` | A credentials backup next to `~/.aws/credentials` (such as `credentials.bak`), never the file the AWS CLI reads |
 | `ssh` | An ed25519 private key and its `.pub` with a non-default name in `~/.ssh` (such as `id_ed25519_work`), never one `ssh` offers automatically |
 | `env` | A `.env` file in a new project folder inside an existing `~/Developer`, `~/Projects`, `~/code`, `~/src`, `~/dev`, `~/workspace`, `~/repos`, `~/git` or `~/GitHub` (never under `~/Desktop` or `~/Documents`, which iCloud may sync); skipped if none exists |
+
+## Alerts outside this Mac
+
+With a sink set up, each touch of a decoy that isn't allowed also goes to that service, once Trapline has dealt with it. So does an attempt to wake a frozen program.
+
+**The file must be private first.** A sink's `url` or token is a secret: anyone who has a Discord webhook's `url` can delete the webhook, and your alerts with it. Trapline refuses to load a file with a sink in it that others can read. Before you add one:
+
+```bash
+sudo chmod 600 "/Library/Application Support/Trapline/config.yaml"
+```
+
+**What is sent.** What was done to which decoy and when; the program, its signature, its parents; and what Trapline did about it. Never what is in a file. The service learns where that decoy is.
+
+**What redaction covers.** Home folders, account names and full names of the users whose files or programs are in the alert, as whole words. It can't recognise a nickname, a computer's name or an email address in a path.
+
+**When a service can't be reached.** Trapline tries again for up to 10 minutes, less and less often. After that, or if more than 64 alerts are waiting, the alert is only in the audit log (`sudo trapline logs`). The daemon's log and its status say which sink fails and why, without its `url`. Detecting and freezing never wait for a sink.
+
+**Limits on where it goes.** Only `https://`, with a certificate macOS trusts. Redirects aren't followed and proxy settings aren't used.
+
+### What a webhook gets
+
+```json
+{
+  "v": 1,
+  "id": "0123456789abcdef0123456789abcdef",
+  "time": "2026-12-27T10:00:00Z",
+  "category": "wallet",
+  "decoy": "exodus",
+  "kind": "read",
+  "path": "~/Library/Application Support/Exodus/exodus.wallet/seed.seco",
+  "action": "freeze",
+  "mode": "enforcing",
+  "reason": "enforcing mode, and no allowlist rule matches",
+  "process": {"pid": 4242, "executable": "/private/tmp/x", "signing_id": "a.out", "signature_valid": true},
+  "parents": [{"pid": 1, "executable": "/sbin/launchd"}],
+  "results": [{"action": "freeze", "status": "done", "process": {"pid": 4242, "executable": "/private/tmp/x", "signing_id": "a.out", "signature_valid": true}}]
+}
+```
+
+| Field | Meaning |
+|---|---|
+| `kind` | What was done to the decoy: `read`, `write`, `remove`, `move`, `copy`, `replace`. With `unfreeze`, no decoy was touched: `process` tried to wake `target`. |
+| `action` | What Trapline decided: `alert` or `freeze`. |
+| `results` | What came of it, one for each process: `done`, `already` (frozen before), `exited`, `protected` (never frozen) or `failed`. |
+| `dest_path`, `responsible`, `target` | Only there when they apply. |
