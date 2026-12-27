@@ -103,7 +103,10 @@ func TestDoctorSummary(t *testing.T) {
 
 func TestLiveDoctorDeps(t *testing.T) {
 	o := liveDoctorDeps().options()
-	if o.Installer.Owner != 0 || o.Socket != ipc.Default() || o.Build == "" || o.Version == "" {
+	if o.Installer.Owner != 0 || o.Socket != ipc.Default() || o.Version == "" {
 		t.Errorf("%+v", o)
+	}
+	if o.Build != "" { // the daemon wouldn't know it, and would take its check for a theft
+		t.Error("a test binary isn't hardened, but passes for the installed program")
 	}
 }
