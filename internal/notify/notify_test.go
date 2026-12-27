@@ -184,7 +184,7 @@ func TestOnlyTrustedServers(t *testing.T) {
 // fake answers from a script; the last entry repeats.
 type fake struct {
 	mu     sync.Mutex
-	script []func() (*http.Response, error)
+	script []answer
 	at     []time.Time
 	bodies []string
 }
@@ -195,11 +195,17 @@ func (f *fake) Do(r *http.Request) (*http.Response, error) {
 	f.at, f.bodies = append(f.at, time.Now()), append(f.bodies, string(b))
 	step := f.script[min(len(f.at), len(f.script))-1]
 	f.mu.Unlock()
-	if step == nil { // never answers
+	switch {
+	case step.bug:
+		panic("bug")
+	case step.hangs:
 		<-r.Context().Done()
-		return nil, &url.Error{Op: "Post", URL: r.URL.String(), Err: r.Context().Err()}
+		step.err = r.Context().Err()
 	}
-	return step()
+	if step.err != nil { // as http.Client does
+		return nil, &url.Error{Op: "Post", URL: r.URL.String(), Err: step.err}
+	}
+	return &http.Response{StatusCode: step.code, Header: http.Header{"Retry-After": {step.after}}, Body: http.NoBody}, nil
 }
 
 func (f *fake) calls() []time.Time {
@@ -208,28 +214,28 @@ func (f *fake) calls() []time.Time {
 	return append([]time.Time{}, f.at...)
 }
 
-func status(code int, after string) func() (*http.Response, error) {
-	return func() (*http.Response, error) {
-		return &http.Response{StatusCode: code, Header: http.Header{"Retry-After": {after}}, Body: http.NoBody}, nil
-	}
+// answer is one scripted reply: a status, or an error, or neither.
+type answer struct {
+	code       int
+	after      string // Retry-After
+	err        error
+	hangs, bug bool
 }
 
-func offline() (*http.Response, error) {
-	return nil, &url.Error{Op: "Post", URL: "https://example.com/hunter2", Err: errors.New("no such host")}
-}
+var offline = answer{err: errors.New("no such host")}
 
 var hook = config.Sinks{Webhook: config.Webhook{URL: "https://example.com/hunter2", Token: "hunter2"}}
 
 func TestRetries(t *testing.T) {
 	for name, tc := range map[string]struct {
-		script []func() (*http.Response, error)
+		script []answer
 		waits  []time.Duration
 		failed string
 	}{
-		"back online":   {[]func() (*http.Response, error){offline, offline, status(500, ""), status(200, "")}, []time.Duration{1, 2, 4}, ""},
-		"rate limited":  {[]func() (*http.Response, error){status(429, "64.5"), status(204, "")}, []time.Duration{64}, ""},
-		"refused":       {[]func() (*http.Response, error){status(403, "")}, nil, "403"},
-		"wait too long": {[]func() (*http.Response, error){status(429, "86400")}, []time.Duration{600}, "429"},
+		"back online":   {[]answer{offline, offline, {code: 500}, {code: 200}}, []time.Duration{1, 2, 4}, ""},
+		"rate limited":  {[]answer{{code: 429, after: "64.5"}, {code: 204}}, []time.Duration{64}, ""},
+		"refused":       {[]answer{{code: 403}}, nil, "403"},
+		"wait too long": {[]answer{{code: 429, after: "86400"}}, []time.Duration{600}, "429"},
 	} {
 		t.Run(name, func(t *testing.T) {
 			synctest.Test(t, func(t *testing.T) {
@@ -265,7 +271,7 @@ func TestRetries(t *testing.T) {
 
 func TestGivesUpAndGoesOn(t *testing.T) {
 	synctest.Test(t, func(t *testing.T) {
-		f := &fake{script: []func() (*http.Response, error){offline}}
+		f := &fake{script: []answer{offline}}
 		var log buffer
 		n := start(hook, nil, logTo(&log), f)
 		n.Send(sample())
@@ -278,7 +284,7 @@ func TestGivesUpAndGoesOn(t *testing.T) {
 			t.Errorf("failing %v, log %s", n.Failing(), log.text())
 		}
 		f.mu.Lock()
-		f.script = []func() (*http.Response, error){status(200, "")}
+		f.script = []answer{{code: 200}}
 		f.mu.Unlock()
 		n.Send(sample())
 		synctest.Wait()
@@ -293,7 +299,7 @@ func TestGivesUpAndGoesOn(t *testing.T) {
 // shutdown.
 func TestASinkThatHangs(t *testing.T) {
 	synctest.Test(t, func(t *testing.T) {
-		f := &fake{script: []func() (*http.Response, error){nil}}
+		f := &fake{script: []answer{{hangs: true}}}
 		var log buffer
 		n := start(hook, nil, logTo(&log), f)
 		begin := time.Now()
@@ -318,7 +324,7 @@ func TestASinkThatHangs(t *testing.T) {
 // TestCloseSendsWhatIsWaiting, also one that is between two attempts.
 func TestCloseSendsWhatIsWaiting(t *testing.T) {
 	synctest.Test(t, func(t *testing.T) {
-		f := &fake{script: []func() (*http.Response, error){offline, offline, offline, status(200, "")}}
+		f := &fake{script: []answer{offline, offline, offline, {code: 200}}}
 		n := start(hook, nil, slog.New(slog.DiscardHandler), f)
 		n.Send(sample())
 		n.Send(sample())
@@ -334,7 +340,7 @@ func TestCloseSendsWhatIsWaiting(t *testing.T) {
 // TestABugCostsOneAlert, not the daemon it runs in.
 func TestABugCostsOneAlert(t *testing.T) {
 	synctest.Test(t, func(t *testing.T) {
-		f := &fake{script: []func() (*http.Response, error){func() (*http.Response, error) { panic("bug") }, status(200, "")}}
+		f := &fake{script: []answer{{bug: true}, {code: 200}}}
 		var log buffer
 		n := start(hook, nil, logTo(&log), f)
 		n.Send(sample())
