@@ -79,7 +79,7 @@ func (f *fake) Show(_ context.Context, title, body string) error {
 	return f.showErr
 }
 
-func batch(last uint64, more int, titles ...string) step {
+func batch(last, more uint64, titles ...string) step {
 	a := daemon.Alerts{Key: "k", Last: last, More: more}
 	for _, s := range titles {
 		a.Alerts = append(a.Alerts, notify.Message{ID: s, Title: s, Body: "b"})

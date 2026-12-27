@@ -44,29 +44,26 @@ type Agent struct {
 func (a Agent) Run(ctx context.Context) error {
 	wait := firstRetry
 	quiet := false // the problem has been logged
-	for {
+	for ctx.Err() == nil {
 		worked, err := a.watch(ctx)
 		var refused *ipc.Error
-		switch {
-		case ctx.Err() != nil:
-			return nil
-		case errors.As(err, &refused) && refused.Code == ipc.CodeWrongProgram:
+		if errors.As(err, &refused) && refused.Code == ipc.CodeWrongProgram {
 			return err
 		}
 		if worked {
 			wait, quiet = firstRetry, false
 		}
-		if !quiet {
+		if !quiet && ctx.Err() == nil {
 			a.Log.Warn("no connection to the daemon; trying again", "err", err)
 			quiet = true
 		}
 		select {
 		case <-time.After(wait):
 		case <-ctx.Done():
-			return nil
 		}
 		wait = min(2*wait, maxRetry)
 	}
+	return nil
 }
 
 // watch shows alerts until the connection fails. worked is true if the

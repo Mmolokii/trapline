@@ -134,11 +134,12 @@ func (a Alert) text(show func(string) string) string {
 	line := func(format string, args ...any) { fmt.Fprintf(&b, format+"\n", args...) }
 
 	who := show(name(a.Process))
-	if a.Kind == detect.KindStopAgent.String() {
+	switch {
+	case a.Kind == detect.KindStopAgent.String():
 		line("%s tried to stop the program that shows Trapline's alerts.", who)
-	} else if a.Target != nil {
+	case a.Target != nil:
 		line("%s tried to wake %s, which Trapline had frozen.", who, show(name(*a.Target)))
-	} else {
+	default:
 		line("%s %s the decoy %s", who, verb(a.Kind), show(a.Path))
 		if a.DestPath != "" {
 			line("To: %s", show(a.DestPath))

@@ -36,7 +36,7 @@ type Alerts struct {
 	Key    string           `json:"key"`
 	Alerts []notify.Message `json:"alerts"`
 	// More is how many others there were. They are only in the audit log.
-	More int `json:"more,omitempty"`
+	More uint64 `json:"more,omitempty"`
 	// Last is what to send as Shown once these have been shown.
 	Last uint64 `json:"last"`
 }
@@ -60,7 +60,7 @@ type alerts struct {
 	mu     sync.Mutex
 	queue  []notify.Message
 	last   uint64 // how many there have been
-	more   int    // how many didn't fit in the queue
+	more   uint64 // how many didn't fit in the queue
 	wake   chan struct{}
 	agents []knownAgent // the newest last
 	asking int          // requests under way
@@ -98,15 +98,15 @@ func (a *alerts) next(ctx context.Context, shown uint64) Alerts {
 
 	// Every batch covers all there is, so shown is either the last batch's
 	// end, and newer ones have come since, or from before a restart.
-	if waiting := uint64(len(a.queue) + a.more); shown <= a.last && a.last-shown < waiting {
+	if waiting := uint64(len(a.queue)) + a.more; shown <= a.last && a.last-shown < waiting {
 		drop := waiting - (a.last - shown)
 		n := min(drop, uint64(len(a.queue)))
 		a.queue = a.queue[n:]
-		a.more -= int(drop - n) //nolint:gosec // G115: no more than a.more
+		a.more -= drop - n
 	}
 	timeout := time.NewTimer(AlertsWait)
 	defer timeout.Stop()
-	for len(a.queue)+a.more == 0 {
+	for len(a.queue) == 0 && a.more == 0 {
 		wake := a.wake
 		a.mu.Unlock()
 		stop := false
@@ -123,7 +123,7 @@ func (a *alerts) next(ctx context.Context, shown uint64) Alerts {
 		}
 	}
 	n := min(len(a.queue), maxBatch)
-	return Alerts{Alerts: append([]notify.Message{}, a.queue[:n]...), More: len(a.queue) - n + a.more, Last: a.last}
+	return Alerts{Alerts: append([]notify.Message{}, a.queue[:n]...), More: uint64(len(a.queue[n:])) + a.more, Last: a.last}
 }
 
 // meet returns p's key, and remembers p to notice attempts to stop it.
