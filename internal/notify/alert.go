@@ -22,7 +22,8 @@ type Alert struct {
 	Category string    `json:"category"`
 	Decoy    string    `json:"decoy"`
 	// Kind is what was done to the decoy, as in the audit log. With
-	// "unfreeze" no decoy was touched: Process tried to wake Target.
+	// "unfreeze" no decoy was touched: Process tried to wake Target. With
+	// "stop-agent" it tried to stop Trapline's alerts.
 	Kind     string `json:"kind"`
 	Path     string `json:"path"`
 	DestPath string `json:"dest_path,omitempty"`
@@ -108,6 +109,9 @@ func newAlert(r report, redactPaths bool, users Users) Alert {
 }
 
 func (a Alert) title() string {
+	if a.Kind == detect.KindStopAgent.String() {
+		return "Trapline: attempt to stop its alerts"
+	}
 	if a.Target != nil {
 		return "Trapline: attempt to wake a frozen program"
 	}
@@ -130,7 +134,9 @@ func (a Alert) text(show func(string) string) string {
 	line := func(format string, args ...any) { fmt.Fprintf(&b, format+"\n", args...) }
 
 	who := show(name(a.Process))
-	if a.Target != nil {
+	if a.Kind == detect.KindStopAgent.String() {
+		line("%s tried to stop the program that shows Trapline's alerts.", who)
+	} else if a.Target != nil {
 		line("%s tried to wake %s, which Trapline had frozen.", who, show(name(*a.Target)))
 	} else {
 		line("%s %s the decoy %s", who, verb(a.Kind), show(a.Path))
@@ -226,12 +232,14 @@ func signer(p Process, show func(string) string) string {
 
 // cut shortens s to maxValue characters. The end of a path says more than
 // its start.
-func cut(s string) string {
+func cut(s string) string { return cutTo(s, maxValue) }
+
+func cutTo(s string, n int) string {
 	r := []rune(s)
-	if len(r) <= maxValue {
+	if len(r) <= n {
 		return s
 	}
-	return "…" + string(r[len(r)-maxValue+1:])
+	return "…" + string(r[len(r)-n+1:])
 }
 
 // cutBytes shortens s to at most n bytes.

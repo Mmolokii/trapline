@@ -41,7 +41,7 @@ func installRig(t *testing.T) (installDeps, *stubLaunchd, string) {
 		program: func() (string, error) { return program, nil },
 		installer: install.Installer{
 			Paths: install.Paths{
-				Support: support, Program: filepath.Join(support, "bin", "trapline"), Plist: filepath.Join(root, "x.plist"),
+				Support: support, Program: filepath.Join(support, "bin", "trapline"), Plist: filepath.Join(root, "x.plist"), AgentPlist: filepath.Join(root, "a.plist"),
 				Logs: filepath.Join(root, "Logs"), State: []string{manifest}, LogFiles: []string{install.DaemonLog},
 			},
 			Launchd: l, Owner: os.Getuid(), Group: os.Getgid(),
@@ -105,6 +105,20 @@ func TestInstallSaysWhatIsMissing(t *testing.T) {
 				t.Errorf("installed %q", b)
 			}
 		})
+	}
+}
+
+// TestInstallWithoutTheAgent: the Mac is protected all the same.
+func TestInstallWithoutTheAgent(t *testing.T) {
+	deps, _, _ := installRig(t)
+	deps.installer.Session = &stubLaunchd{err: errors.New("no session")}
+	deps.status = func(context.Context) (daemon.Status, error) {
+		return daemon.Status{Protected: true, Source: source.Health{State: source.StateHealthy}}, nil
+	}
+	var out bytes.Buffer
+	if err := runInstall(t.Context(), &out, deps); err != nil || !strings.Contains(out.String(), "daemon is running") ||
+		!strings.Contains(out.String(), "until you log out and in again: the agent didn't start: no session") {
+		t.Errorf("%v\n%s", err, out.String())
 	}
 }
 

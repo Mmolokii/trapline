@@ -48,7 +48,7 @@ Honesty matters more in a security tool than anywhere else:
 
 ## Install
 
-No packages yet: a signed and notarized `.pkg` and a Homebrew tap are planned (M7). Trapline is pre-alpha and shows no alerts yet. To build from source:
+No packages yet: a signed and notarized `.pkg` and a Homebrew tap are planned (M7). Trapline is pre-alpha: its alerts are plain notifications, without buttons. To build from source:
 
 ```bash
 git clone https://github.com/Mmolokii/trapline.git

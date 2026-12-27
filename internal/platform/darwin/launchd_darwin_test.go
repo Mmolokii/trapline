@@ -19,7 +19,7 @@ type reply struct {
 // again and again.
 func scripted(replies map[string][]reply) (Launchd, *[]string) {
 	var calls []string
-	return Launchd{run: func(_ context.Context, args ...string) (string, int, error) {
+	return Launchd{domain: "system", run: func(_ context.Context, args ...string) (string, int, error) {
 		calls = append(calls, strings.Join(args, " "))
 		q := replies[args[0]]
 		if len(q) == 0 {
@@ -36,6 +36,11 @@ func TestLaunchd(t *testing.T) {
 	l, calls := scripted(nil)
 	if err := l.Load("x", "/p"); err != nil || strings.Join(*calls, ",") != "enable system/x,bootstrap system /p" {
 		t.Errorf("%v %v", err, *calls)
+	}
+	l, calls = scripted(nil)
+	l.domain = NewUserLaunchd(501).domain
+	if err := l.Load("x", "/p"); err != nil || strings.Join(*calls, ",") != "enable gui/501/x,bootstrap gui/501 /p" {
+		t.Errorf("a user's: %v %v", err, *calls)
 	}
 	l, _ = scripted(map[string][]reply{"bootstrap": {{out: "no", exit: 5}}})
 	if err := l.Load("x", "/p"); err == nil || !strings.Contains(err.Error(), "exit status 5: no") {

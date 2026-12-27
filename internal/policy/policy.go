@@ -85,7 +85,7 @@ func Decide(s Subject, mode config.Mode, allow Allowlist) Decision {
 		}
 	}
 	if s.Severity == SeverityAlert {
-		d.Action, d.Reason = ActionAlert, "this kind of bait is set to alert only"
+		d.Action, d.Reason = ActionAlert, "alert only: this kind of incident never freezes anything"
 		return d
 	}
 	if mode == config.ModeLearning {

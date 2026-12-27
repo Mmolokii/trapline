@@ -77,12 +77,17 @@ func printStatus(w io.Writer, st daemon.Status) {
 	if !st.LastDetection.IsZero() {
 		last = st.LastDetection.Local().Format("2006-01-02 15:04:05") + " (see: sudo trapline logs)"
 	}
+	alerts := "shown on this Mac's screen"
+	if !st.Agent {
+		alerts = "not shown: no agent is connected"
+	}
 	fmt.Fprintf(w, `
 Mode            %s
 Decoy files     %d
+Alerts          %s
 Last detection  %s
 Daemon          %s, since %s
-`, printable(string(st.Mode)), st.Baits, last, printable(st.Version), st.Started.Local().Format("2006-01-02 15:04"))
+`, printable(string(st.Mode)), st.Baits, alerts, last, printable(st.Version), st.Started.Local().Format("2006-01-02 15:04"))
 	first := true
 	for _, p := range st.Problems {
 		text := problemText(p, st)
@@ -125,6 +130,8 @@ func problemText(p daemon.Problem, st daemon.Status) string {
 			return ""
 		}
 		return "no decoys are planted"
+	case daemon.ProblemAgent:
+		return "" // it has a line of its own
 	case daemon.ProblemBacklog:
 		return "incidents came faster than they could be dealt with in the last minute"
 	default:

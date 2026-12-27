@@ -79,7 +79,7 @@ func TestDoctorSummary(t *testing.T) {
 	done := make(chan error, 1)
 	go func() { done <- runDaemon(ctx, &bytes.Buffer{}, r) }()
 	<-handles
-	st := daemon.Status{Version: "v1", Build: "aa", Baits: 1, Source: source.Health{State: source.StateHealthy}}
+	st := daemon.Status{Version: "v1", Build: "aa", Baits: 1, Agent: true, Source: source.Health{State: source.StateHealthy}}
 	results := []bait.CheckResult{{Entry: bait.Entry{Path: "x"}}}
 	o := doctor.Options{
 		Installer: deps.installer, Socket: r.socket, Version: "v1", Build: "aa",

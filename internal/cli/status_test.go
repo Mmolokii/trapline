@@ -18,7 +18,7 @@ import (
 func TestStatus(t *testing.T) {
 	up := time.Date(2026, 12, 26, 9, 0, 0, 0, time.Local)
 	base := daemon.Status{
-		Version: "v1", Protected: true, Mode: config.ModeLearning, Baits: 9, Started: up,
+		Version: "v1", Protected: true, Mode: config.ModeLearning, Baits: 9, Agent: true, Started: up,
 		Source: source.Health{State: source.StateHealthy}, LastDetection: up.Add(time.Hour),
 	}
 	problems := func(codes ...daemon.ProblemCode) (out []daemon.Problem) {
@@ -35,8 +35,14 @@ func TestStatus(t *testing.T) {
 	}{
 		"protected": {
 			func(*daemon.Status) {}, nil,
-			[]string{"PROTECTED\n", "learning", " 9\n", "2026-12-26 10:00:00", "v1, since 2026-12-26 09:00"},
+			[]string{"PROTECTED\n", "learning", " 9\n", "2026-12-26 10:00:00", "v1, since 2026-12-26 09:00", "shown on this Mac's screen"},
 			[]string{"NOT PROTECTED", "Problems"},
+			nil,
+		},
+		"no agent": {
+			func(st *daemon.Status) { st.Agent, st.Problems = false, problems(daemon.ProblemAgent) }, nil,
+			[]string{"PROTECTED\n", "not shown: no agent is connected"},
+			[]string{"NOT PROTECTED", "detail"},
 			nil,
 		},
 		"nothing yet": {

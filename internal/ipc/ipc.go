@@ -52,6 +52,9 @@ const (
 	CodeBadParams  Code = "bad_params"
 	CodeNotFound   Code = "not_found"
 	CodeInternal   Code = "internal"
+	// CodeWrongProgram means that only Trapline itself may ask, and the
+	// client isn't, or is another build of it.
+	CodeWrongProgram Code = "wrong_program"
 )
 
 // Error is an error the other side may see.

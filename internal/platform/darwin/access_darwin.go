@@ -18,6 +18,13 @@ const adminGID = "80" // the admin group, fixed on macOS
 // console.
 func UserAccess(uid int) (ipc.Access, error) { return userAccess(uid, consoleUID, groupIDs) }
 
+// ConsoleUser returns the user logged in at the screen, or false if nobody
+// is.
+func ConsoleUser() (uid int, ok bool) {
+	uid, err := consoleUID()
+	return uid, err == nil && uid != 0
+}
+
 func userAccess(uid int, console func() (int, error), groups func(uid int) ([]string, error)) (ipc.Access, error) {
 	if uid == 0 {
 		return ipc.Change, nil

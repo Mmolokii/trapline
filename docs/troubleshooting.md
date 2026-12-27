@@ -98,9 +98,15 @@ Please also [report it](https://github.com/Mmolokii/trapline/issues) if the prog
 - **"macOS protects this app's data folder"**: run the command from a terminal that has Full Disk Access.
 - **One is missing or modified.** Something changed it; `sudo trapline logs` may say what. To start fresh, run `sudo trapline baits remove` and then `sudo trapline baits plant`.
 
+## No alerts appear
+
+`trapline status` says whether alerts reach the screen. If it says **no agent is connected**, log out and in again, or run `sudo trapline install` once more.
+
+If it says they are shown and you see none, macOS may be hiding them: in System Settings › Notifications, look for **Script Editor**, the name under which these notifications appear, and turn off any Focus. `sudo trapline logs` always has every alert.
+
 ## Starting over
 
-This stops the daemon and removes the decoys, the configuration and the program. It keeps the logs unless you add `--purge`:
+This stops the daemon and the agent, and removes the decoys, the configuration and the program. It keeps the logs unless you add `--purge`:
 
 ```bash
 sudo trapline uninstall

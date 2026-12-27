@@ -22,13 +22,19 @@ const (
 	Change        // admins and root: everything else
 )
 
+// Peer is the other end of a connection.
+type Peer struct {
+	UID  int
+	Conn net.Conn // to find out which program it is; handlers mustn't use it
+}
+
 // Method is something a client can ask for.
 type Method struct {
 	Needs Access
 	// Handle returns what to send back. Only an *Error is shown to the
 	// client: any other error could hold something it may not know, such as
 	// where a bait is.
-	Handle func(ctx context.Context, uid int, params json.RawMessage) (any, error)
+	Handle func(ctx context.Context, peer Peer, params json.RawMessage) (any, error)
 }
 
 // Limits of a connection.
@@ -139,14 +145,15 @@ func (s *Server) conn(ctx context.Context, c net.Conn) {
 			return
 		}
 		r := Response{ID: q.ID}
-		r.Result, r.Error = s.answer(ctx, uid, access, q)
+		r.Result, r.Error = s.answer(ctx, Peer{uid, c}, access, q)
 		if !s.send(c, r) {
 			return
 		}
 	}
 }
 
-func (s *Server) answer(ctx context.Context, uid int, access Access, q Request) (json.RawMessage, *Error) {
+func (s *Server) answer(ctx context.Context, peer Peer, access Access, q Request) (json.RawMessage, *Error) {
+	uid := peer.UID
 	m, ok := s.Methods[q.Method]
 	if !ok {
 		return nil, Errorf(CodeUnknown, "no method %q", q.Method)
@@ -156,7 +163,7 @@ func (s *Server) answer(ctx context.Context, uid int, access Access, q Request) 
 		s.Log.Warn("refused a request", "uid", uid, "method", q.Method)
 		return nil, Errorf(CodeForbidden, "%s needs an admin", q.Method)
 	}
-	v, err := s.call(ctx, m, uid, q)
+	v, err := s.call(ctx, m, peer, q)
 	if m.Needs != Read {
 		s.Log.Info("change requested", "uid", uid, "method", q.Method, "error", err)
 	}
@@ -180,14 +187,14 @@ var errInternal = Errorf(CodeInternal, "something went wrong; the daemon's log s
 
 var errPanic = errors.New("the handler panicked")
 
-func (s *Server) call(ctx context.Context, m Method, uid int, q Request) (v any, err error) {
+func (s *Server) call(ctx context.Context, m Method, peer Peer, q Request) (v any, err error) {
 	defer func() {
 		if p := recover(); p != nil {
 			s.Log.Error("a handler panicked", "method", q.Method, "panic", p, "stack", string(debug.Stack()))
 			v, err = nil, errPanic
 		}
 	}()
-	return m.Handle(ctx, uid, q.Params)
+	return m.Handle(ctx, peer, q.Params)
 }
 
 func (s *Server) send(c net.Conn, r Response) bool {

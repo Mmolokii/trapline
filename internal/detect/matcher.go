@@ -40,13 +40,14 @@ type Kind uint8
 
 // Kinds of touch.
 const (
-	KindRead     Kind = iota + 1 // opened, without writing
-	KindWrite                    // opened for writing, truncated, or modified
-	KindRemove                   // unlinked
-	KindMove                     // renamed away
-	KindCopy                     // hard-linked, cloned or copied
-	KindReplace                  // swapped (exchangedata) or overwritten by a rename, link or copy onto it
-	KindUnfreeze                 // tried to wake a process Trapline froze; no file was touched
+	KindRead      Kind = iota + 1 // opened, without writing
+	KindWrite                     // opened for writing, truncated, or modified
+	KindRemove                    // unlinked
+	KindMove                      // renamed away
+	KindCopy                      // hard-linked, cloned or copied
+	KindReplace                   // swapped (exchangedata) or overwritten by a rename, link or copy onto it
+	KindUnfreeze                  // tried to wake a process Trapline froze; no file was touched
+	KindStopAgent                 // tried to stop Trapline's alerts; no file was touched
 )
 
 func (k Kind) String() string {
@@ -65,6 +66,8 @@ func (k Kind) String() string {
 		return "replace"
 	case KindUnfreeze:
 		return "unfreeze"
+	case KindStopAgent:
+		return "stop-agent"
 	}
 	return fmt.Sprintf("Kind(%d)", uint8(k))
 }

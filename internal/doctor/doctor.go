@@ -68,7 +68,7 @@ func Run(ctx context.Context, o Options) []Check {
 	out = append(out, answers)
 	running := answers.State != Fail
 	if running {
-		out = append(out, o.socket(), o.version(st), o.access(st), events(st))
+		out = append(out, o.socket(), o.version(st), o.access(st), events(st), alerts(st))
 		out = append(out, problems(st, filepath.Join(o.Installer.Logs, install.DaemonLog))...)
 	}
 	return append(out, o.baits(running, st))
@@ -236,6 +236,17 @@ func events(st daemon.Status) Check {
 	return c
 }
 
+// alerts checks that somebody is shown them.
+func alerts(st daemon.Status) Check {
+	if st.Agent {
+		return Check{Name: "alerts", State: OK, Detail: "shown on this Mac's screen"}
+	}
+	return Check{
+		Name: "alerts", State: Warn, Detail: "not shown: no agent is connected to the daemon",
+		Fix: "Wait half a minute and run this again. If it stays: " + reinstall,
+	}
+}
+
 // problems reports what the daemon says about its other parts. The source
 // and missing baits have checks of their own.
 func problems(st daemon.Status, log string) []Check {
@@ -244,7 +255,7 @@ func problems(st daemon.Status, log string) []Check {
 	for _, p := range st.Problems {
 		c := Check{State: Warn, Detail: p.Detail, Fix: seeLog}
 		switch p.Code {
-		case daemon.ProblemSource, daemon.ProblemNoBaits:
+		case daemon.ProblemSource, daemon.ProblemNoBaits, daemon.ProblemAgent:
 			continue
 		case daemon.ProblemManifest:
 			c.Name, c.State = "list of decoys", Fail
