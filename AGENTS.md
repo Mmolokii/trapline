@@ -32,6 +32,7 @@ make ci
 | Workflow security audit | `make zizmor` |
 | Platform-neutral packages type-check on Linux and Windows | `make portable` |
 | Live tests against the real eslogger and process control (asks for sudo) | `make e2e` |
+| Only the live test of the whole daemon (sudo, Full Disk Access) | `make e2e-daemon` |
 | Only the live freeze, resume and kill test (sudo, no Full Disk Access) | `make e2e-respond` |
 | Only the live test of waking a frozen process (sudo and Full Disk Access) | `make e2e-tamper` |
 | Validate GoReleaser config and build a snapshot | `make release-check` |
@@ -60,7 +61,7 @@ Test files: `*_test.go` (unit, no OS side effects, run everywhere), `*_darwin_te
 | Rule | Enforced by |
 |---|---|
 | gofumpt + goimports formatting; vet, staticcheck, gosec, revive, errorlint and more | `make lint` (`.golangci.yml`) |
-| Per-package coverage minimums: 90% for `detect`, `policy`, `respond`, `bait`; 80% elsewhere; a package without tests fails unless exempted with a reason | `make test` (`tools/covercheck`, `coverage-tiers.json`) |
+| Per-package coverage minimums: 90% for `detect`, `policy`, `respond`, `bait`, `config`, `ipc`, `daemon`; 80% elsewhere; a package without tests fails unless exempted with a reason | `make test` (`tools/covercheck`, `coverage-tiers.json`) |
 | `event`, `source` (and future detection and policy packages) have no OS-specific code | `make portable` (`PORTABLE_PKGS` in the Makefile) |
 | `go.mod`/`go.sum` tidy and verified | `make mod-check` |
 | No known vulnerable code paths | `make vuln`, `security.yml` |

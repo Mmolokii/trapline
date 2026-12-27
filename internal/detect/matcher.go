@@ -106,7 +106,18 @@ type Matcher struct {
 // an absolute path are skipped; a bait without an inode is indexed by path
 // only.
 func New(baits []Bait) *Matcher {
-	m := &Matcher{byPath: map[string]Bait{}, byInode: map[devIno]Bait{}, maxDerivatives: MaxDerivatives}
+	m := &Matcher{maxDerivatives: MaxDerivatives}
+	m.Replace(baits)
+	return m
+}
+
+// Replace changes the planted baits to these. Copies made of baits that are
+// still planted stay tracked.
+func (m *Matcher) Replace(baits []Bait) {
+	m.mu.Lock()
+	defer m.mu.Unlock()
+	old := m.byPath
+	m.byPath, m.byInode, m.derivatives = map[string]Bait{}, map[devIno]Bait{}, 0
 	for _, b := range baits {
 		b.Path = event.CanonicalPath(b.Path)
 		if b.Path == "" {
@@ -118,7 +129,16 @@ func New(baits []Bait) *Matcher {
 			m.byInode[devIno{b.Dev, b.Inode}] = b
 		}
 	}
-	return m
+	for p, b := range old {
+		if b.Origin == "" {
+			continue
+		}
+		_, planted := m.byPath[p]
+		if origin, ok := m.byPath[b.Origin]; ok && origin.Origin == "" && !planted {
+			m.byPath[p] = b
+			m.derivatives++
+		}
+	}
 }
 
 // Needles returns every tracked path, sorted: the prefilter's needle set.

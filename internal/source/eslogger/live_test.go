@@ -620,3 +620,41 @@ func TestOverlongLineIsNotAlsoAGap(t *testing.T) {
 		t.Errorf("Health() = %+v", h)
 	}
 }
+
+// Handle sees each event before Keep sees the next line, and decides what is
+// delivered. A panic in it costs one line.
+func TestHandleRunsBetweenLines(t *testing.T) {
+	f := newFake(t, []string{"stream"}, nil)
+	n := fixtureLineCount(t)
+	var mu sync.Mutex
+	var kept, handled int
+	cfg := f.config()
+	cfg.Keep = func([]byte) bool {
+		mu.Lock()
+		defer mu.Unlock()
+		if kept != handled {
+			t.Errorf("line %d was looked at before event %d was handled", kept+1, handled+1)
+		}
+		kept++
+		return true
+	}
+	cfg.Handle = func(e event.Event) bool {
+		mu.Lock()
+		defer mu.Unlock()
+		handled++
+		if handled == 2 {
+			panic("crafted")
+		}
+		return handled == n
+	}
+	s, err := Start(context.Background(), cfg)
+	must(t, err)
+	defer s.Close()
+	if got := collect(t, s, 1); got[0].Seq != uint64(n) {
+		t.Errorf("delivered %+v", got)
+	}
+	eventually(t, "all counted", func() bool { return s.Health().Delivered == uint64(n-1) })
+	if h := s.Health(); h.Dropped != 1 || h.State != source.StateDegraded || !strings.Contains(f.logs.String(), "crafted") {
+		t.Errorf("Health() = %+v", h)
+	}
+}
