@@ -3,8 +3,10 @@
 package darwin
 
 import (
+	"bufio"
 	"context"
 	"errors"
+	"fmt"
 	"os"
 	"os/exec"
 	"path/filepath"
@@ -79,7 +81,8 @@ func TestExitedOrReusedPIDIsUnknown(t *testing.T) {
 // the process that was started from it.
 func TestFileSwappedWhileRunning(t *testing.T) {
 	if os.Getenv("TRAPLINE_TEST_SLEEP") != "" {
-		time.Sleep(time.Minute) // the child, below
+		fmt.Println("running") // the child, below
+		time.Sleep(time.Minute)
 		return
 	}
 	self, err := os.Executable()
@@ -99,10 +102,20 @@ func TestFileSwappedWhileRunning(t *testing.T) {
 			}
 			cmd := exec.CommandContext(t.Context(), path, "-test.run=^TestFileSwappedWhileRunning$") //nolint:gosec // our own test binary
 			cmd.Env = append(os.Environ(), "TRAPLINE_TEST_SLEEP=1")
+			out, err := cmd.StdoutPipe()
+			if err != nil {
+				t.Fatal(err)
+			}
 			if err := cmd.Start(); err != nil {
 				t.Fatal(err)
 			}
 			defer func() { _ = cmd.Process.Kill(); _ = cmd.Wait() }()
+			// Wait until it runs. macOS checks a new program's file at launch, and
+			// its syspolicyd crashes if the file goes away meanwhile (#131).
+			// Programs that start just then can hang.
+			if line, err := bufio.NewReader(out).ReadString('\n'); line != "running\n" {
+				t.Fatalf("the child didn't start: %q, %v", line, err)
+			}
 			v, err := PIDVersion(cmd.Process.Pid)
 			if err != nil {
 				t.Fatal(err)
