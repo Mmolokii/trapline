@@ -34,6 +34,7 @@ See https://github.com/Mmolokii/trapline/blob/main/PROGRESS.md`,
 	root.AddCommand(newDebugCommand(liveDebugDeps()))
 	root.AddCommand(newBaitsCommand(liveBaitsDeps()))
 	root.AddCommand(newLogsCommand(audit.Default(), time.Now))
+	root.AddCommand(newLearningCommand(audit.Default(), time.Now))
 	root.AddCommand(newDaemonCommand(liveDaemonDeps()))
 	return root
 }
