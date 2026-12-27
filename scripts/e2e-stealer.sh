@@ -1,7 +1,13 @@
 #!/bin/bash
 # Sets simulated stealers loose on a home with Trapline's decoys in it, first
 # without Trapline and then with it installed and enforcing, and reports how
-# far each one got (#38).
+# far each one got (#38). It fails unless
+#   - both get everything out when nothing is watching;
+#   - every stealer that meets Trapline is detected;
+#   - the compiled one is frozen before it starts to zip, when there are
+#     documents to copy too.
+# How far the shell script gets, and the compiled one in an almost empty
+# home, is only reported.
 #
 # Only for GitHub's throwaway runners: it installs Trapline for real and the
 # stealers read the real home folder.
@@ -33,8 +39,10 @@ protected() {
 # it has made no progress for 10 s, and adds what happened to the results.
 trial() {
   local name=$1 kind=$2 dir="$work/$1" pid listener last="" now quiet=0
+  # -d: without it nc hangs up its side at once, as a background job has no
+  # input, and the sender gives up halfway.
   mkdir -p "$dir/steps"
-  nc -l 127.0.0.1 "$port" >"$dir/uploaded.zip" &
+  nc -d -l 127.0.0.1 "$port" >"$dir/uploaded.zip" &
   listener=$!
   sleep 0.5
   case $kind in
@@ -48,7 +56,6 @@ trial() {
     sleep 0.5
   done
   sleep 1 # for the last records
-  ps -axo pid=,ppid=,stat=,command= | grep -E 'stealer|/bin/cp |^ *[0-9]+ +[0-9]+ +[^ ]+ +cp ' | grep -v grep | cut -c1-150 || true
   sudo cat "$audit" 2>/dev/null >"$dir/audit.jsonl" || true
   python3 scripts/e2e_stealer_report.py "$name" "$pid" "$dir" | tee -a "$results"
   # The trial is over. A frozen process is still there, so end it.
