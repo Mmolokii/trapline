@@ -101,6 +101,10 @@ func runDaemon(ctx context.Context, logTo io.Writer, deps daemonDeps) error {
 		return fmt.Errorf("open the audit log: %w", err)
 	}
 	defer func() { _ = records.Close() }()
+	frozen, err := deps.audit.Frozen()
+	if err != nil { // no reason not to watch
+		log.Error("couldn't read which processes are frozen", "err", err)
+	}
 
 	return daemon.New(daemon.Options{
 		Version: version.Get().Version,
@@ -115,6 +119,7 @@ func runDaemon(ctx context.Context, logTo io.Writer, deps daemonDeps) error {
 		Self:         self,
 		Notarization: deps.notarization,
 		Audit:        records,
+		Frozen:       frozen,
 		Listener:     l,
 		Access:       deps.access,
 		Log:          log,
