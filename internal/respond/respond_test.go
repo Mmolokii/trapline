@@ -534,3 +534,36 @@ func TestRespondWhenTheOffenderIsGone(t *testing.T) {
 		t.Errorf("frozen %v, outcomes %+v", got, out)
 	}
 }
+
+func TestRestore(t *testing.T) {
+	p := evil(50)
+	since := t0.Add(time.Hour)
+	for name, tc := range map[string]struct {
+		change func(*proc)
+		want   error
+	}{
+		"still frozen":            {func(*proc) {}, nil},
+		"running":                 {func(l *proc) { l.suspended = false }, ErrRunning},
+		"another process":         {func(l *proc) { l.Process.PIDVersion++ }, detect.ErrNoProcess},
+		"after a restart":         {func(l *proc) { l.Start = since.Add(time.Second) }, detect.ErrNoProcess},
+		"the same numbers, other": {func(l *proc) { l.Process.CDHash = "00" }, detect.ErrNoProcess},
+	} {
+		t.Run(name, func(t *testing.T) {
+			r, os, _ := setup(p)
+			os.procs[50].suspended = true
+			tc.change(os.procs[50])
+			if err := r.Restore(p, MethodSuspend, "first", since); !errors.Is(err, tc.want) {
+				t.Fatalf("Restore() = %v, want %v", err, tc.want)
+			}
+			wake := event.Event{Time: since.Add(time.Minute), Op: event.OpSignal, Signal: sigcont, Process: evil(60), Target: &p}
+			h, o, ok := r.Tampered(wake)
+			if ok != (tc.want == nil) || ok && (h.Related != "first" || o.Status != StatusAlready || o.Method != MethodSuspend) {
+				t.Errorf("Tampered() = %+v, %+v, %v", h, o, ok)
+			}
+		})
+	}
+	r, _, _ := setup()
+	if err := r.Restore(p, MethodSuspend, "first", since); !errors.Is(err, detect.ErrNoProcess) {
+		t.Errorf("a process that has gone: %v", err)
+	}
+}

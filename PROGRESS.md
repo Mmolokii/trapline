@@ -184,6 +184,7 @@ M2's definition of done is met: five categories planted on a real Mac, remove le
 ## M5 status
 
 **Done**
+- **#113**: a restarted daemon remembers which processes it froze, from the audit log, so waking one is still noticed
 - **#31**: `trapline daemon` (`internal/daemon`) connects everything: a touched decoy is now noticed, its process frozen, and both recorded.
   - **Freeze first**, then the log. Eight workers, so one slow check with Apple delays nobody else.
   - **Found while connecting it**: a decoy copied and then opened within one eslogger batch went unseen, because lines were filtered ahead of the matching. Each event is now matched before the next line is read.

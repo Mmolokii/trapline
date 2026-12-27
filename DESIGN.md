@@ -83,7 +83,8 @@ Every timestamp in the chain is recorded, so step 2 → step 7 latency is measur
 | Event backlog (daemon too slow) | Lines about other files are discarded before the queue. A touch of a bait is never dropped by Trapline: if the queue is full, matching waits, `status` shows `backlog`, and what macOS then loses is counted as above. |
 | A bug panics on an event | Only that event is lost. It's logged with its stack and counted, and `status` shows it until the daemon restarts. |
 | The manifest can't be read any more | The baits known so far stay watched, and `status` shows it. |
-| Shutdown (SIGTERM) | Incidents already found are still dealt with and recorded. Checks with Apple are cut off after 5 s. Frozen processes stay frozen, but a restarted daemon doesn't remember them, so waking one isn't noticed then (#113). |
+| Shutdown (SIGTERM) | Incidents already found are still dealt with and recorded. Checks with Apple are cut off after 5 s. Frozen processes stay frozen. |
+| The daemon restarts | It reads the audit log for freezes nobody undid, and remembers those whose process is still the same one (PID, pidversion, start time, code hash) and still frozen, so waking it raises a `tamper` incident again (#113). One that was woken in between is only logged. |
 | Freeze fails | Try `SIGSTOP`; if that fails too, escalate the alert ("could not freeze") and log the errno. |
 | Process exited before freeze | pidversion mismatch or `ESRCH`: record "exited", still alert. |
 | Daemon crash | launchd restarts it; the audit log's last partial line is skipped on read. |
