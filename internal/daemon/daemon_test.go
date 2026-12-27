@@ -132,6 +132,20 @@ func (f *fakeLog) all() []audit.Record {
 	return slices.Clone(f.records)
 }
 
+type fakeNotifier struct {
+	mu      sync.Mutex
+	sent    [][]audit.Record
+	failing map[string]string
+}
+
+func (f *fakeNotifier) Send(d audit.Record, actions []audit.Record) {
+	f.mu.Lock()
+	defer f.mu.Unlock()
+	f.sent = append(f.sent, append([]audit.Record{d}, actions...))
+}
+
+func (f *fakeNotifier) Failing() map[string]string { return f.failing }
+
 type syncBuffer struct {
 	mu sync.Mutex
 	b  bytes.Buffer
@@ -393,6 +407,38 @@ func TestOwnAndAllowedTouches(t *testing.T) {
 	}
 	if !r.Status().LastDetection.IsZero() {
 		t.Error("an allowed touch counts as a detection")
+	}
+}
+
+// TestAlerts: what isn't allowed goes to the notifier with what was done
+// about it, and a sink that fails is a problem, but not one of protection.
+func TestAlerts(t *testing.T) {
+	allowed := thief(12)
+	allowed.TeamID = "ABCDE12345"
+	list, err := policy.NewAllowlist([]policy.Rule{{Name: "backup", SigningID: "a.out", TeamID: "ABCDE12345", Why: "test"}})
+	if err != nil {
+		t.Fatal(err)
+	}
+	n := &fakeNotifier{failing: map[string]string{"ntfy": "no", "discord": "neither"}}
+	r := start(t, func(o *Options) { o.Allow, o.Notify = list, n })
+	r.os.add(allowed, thief(13))
+	r.audit.setErr(errors.New("disk full")) // an alert matters all the more then
+	r.emit(opens(allowed, seed))
+	r.emit(opens(thief(13), seed))
+	within(t, "both incidents", func() bool { return r.Status().Incidents == 2 })
+	st := r.Status()
+	_ = r.stop()
+	if len(n.sent) != 1 || len(n.sent[0]) != 2 || n.sent[0][0].Process.PID != 13 || n.sent[0][1].Action.Status != respond.StatusDone {
+		t.Errorf("sent: %+v", n.sent)
+	}
+	var details []string
+	for _, p := range st.Problems {
+		if p.Code == ProblemSink {
+			details = append(details, p.Detail)
+		}
+	}
+	if !st.Protected || !slices.Equal(details, []string{"alerts can't be sent to discord: neither", "alerts can't be sent to ntfy: no"}) {
+		t.Errorf("status: %+v", st)
 	}
 }
 
