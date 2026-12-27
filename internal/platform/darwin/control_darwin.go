@@ -92,6 +92,7 @@ import (
 // Code-signing flags (XNU's cs_blobs.h).
 const (
 	csValid          = 0x00000001
+	csRuntime        = 0x00010000
 	csPlatformBinary = 0x04000000
 )
 
@@ -136,6 +137,7 @@ func (Control) Inspect(pid int) (respond.Live, error) {
 		TeamID:         C.GoString(&l.team[8]),
 		PlatformBinary: l.flags&csPlatformBinary != 0,
 		SignatureValid: l.flags&csValid != 0,
+		Hardened:       l.flags&csRuntime != 0,
 		UID:            uint32(l.token.val[1]),
 	}
 	if l.has_cdhash != 0 {
