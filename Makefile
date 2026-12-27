@@ -32,6 +32,7 @@ help: ## List targets
 .PHONY: build
 build: ## Build bin/trapline for this machine
 	go build -trimpath -ldflags '$(LDFLAGS)' -o $(BIN) ./cmd/trapline
+	./scripts/harden.sh $(BIN)
 
 .PHONY: test
 test: ## Unit tests with the race detector and per-package coverage tiers (coverage-tiers.json)

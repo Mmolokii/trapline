@@ -279,6 +279,8 @@ func TestRecordedAttacks(t *testing.T) {
 				return nil, err
 			}
 			return replay.Open(ctx, filepath.Join(dir, "events.jsonl"), replay.Options{Keep: keep, Handle: func(e event.Event) bool {
+				// Recorded before builds were hardened.
+				e.Process.Hardened = e.Process.Hardened || strings.EqualFold(e.Process.CDHash, sc.CDHash)
 				// It is still running when the daemon looks. Add it once: the replay
 				// runs ahead, and adding it again would undo a freeze.
 				if _, err := r0.Inspect(e.Process.PID); err != nil {
@@ -372,7 +374,7 @@ func TestFreezesThenRecords(t *testing.T) {
 
 func TestOwnAndAllowedTouches(t *testing.T) {
 	own := thief(11)
-	own.CDHash = "1111111111111111111111111111111111111111"
+	own.CDHash, own.Hardened = "1111111111111111111111111111111111111111", true
 	allowed := thief(12)
 	allowed.TeamID = "ABCDE12345"
 	list, err := policy.NewAllowlist([]policy.Rule{{Name: "backup", SigningID: "a.out", TeamID: "ABCDE12345", Why: "test"}})

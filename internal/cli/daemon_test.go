@@ -4,6 +4,7 @@ import (
 	"bytes"
 	"context"
 	"errors"
+	"log/slog"
 	"os"
 	"path/filepath"
 	"strings"
@@ -108,7 +109,7 @@ func TestDaemonFreezesRecordsAndAnswers(t *testing.T) {
 	open := func(p event.Process) {
 		handle(event.Event{Time: time.Now(), Op: event.OpOpen, File: event.File{Path: "/Users/user/w/seed.seco"}, Process: p})
 	}
-	open(event.Process{PID: 999, PIDVersion: 1, SignatureValid: true, CDHash: "1111111111111111111111111111111111111111"}) // another command of this build
+	open(event.Process{PID: 999, PIDVersion: 1, SignatureValid: true, Hardened: true, CDHash: "1111111111111111111111111111111111111111"}) // another command of this build
 	open(event.Process{PID: 4242, PIDVersion: 3, SigningID: "a.out", SignatureValid: true, CDHash: "2222222222222222222222222222222222222222"})
 	var st daemon.Status
 	for end := time.Now().Add(5 * time.Second); st.Incidents == 0 && time.Now().Before(end); time.Sleep(time.Millisecond) {
@@ -194,7 +195,7 @@ func TestLiveDaemonDeps(t *testing.T) {
 	if d.manifestPath != bait.DefaultManifestPath || d.owner != 0 || d.socket != ipc.Default() || d.audit != audit.Default() {
 		t.Errorf("%+v", d)
 	}
-	self, err := ownIdentity(d.platform)
+	self, err := ownIdentity(d.platform, slog.New(slog.DiscardHandler))
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -204,10 +205,14 @@ func TestLiveDaemonDeps(t *testing.T) {
 	}
 	other := me.Process
 	other.PID, other.PIDVersion = 5, 5
+	if self.Is(other) { // a test binary isn't hardened
+		t.Error("a process that others can load code into is taken for Trapline")
+	}
+	other.Hardened = true
 	if !self.Is(other) {
 		t.Error("another process of this build isn't recognised")
 	}
-	if self.Is(event.Process{PID: 5, SigningID: me.Process.SigningID, SignatureValid: true, CDHash: "00"}) {
+	if self.Is(event.Process{PID: 5, SigningID: me.Process.SigningID, SignatureValid: true, Hardened: true, CDHash: "00"}) {
 		t.Error("a process that only claims the name is taken for Trapline")
 	}
 }
@@ -215,7 +220,7 @@ func TestLiveDaemonDeps(t *testing.T) {
 // An unsigned build has no identity, so only its own process is known.
 func TestAnUnsignedDaemonKnowsItsOwnProcess(t *testing.T) {
 	me := event.Process{PID: os.Getpid(), PIDVersion: 7}
-	self, err := ownIdentity(unsigned{me: me})
+	self, err := ownIdentity(unsigned{me: me}, slog.New(slog.DiscardHandler))
 	if err != nil {
 		t.Fatal(err)
 	}

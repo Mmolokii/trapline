@@ -85,7 +85,7 @@ func runDaemon(ctx context.Context, logTo io.Writer, deps daemonDeps) error {
 		return err
 	}
 	log.Info("configuration loaded", "from", from, "mode", cfg.Mode, "freeze_scope", cfg.FreezeScope)
-	self, err := ownIdentity(deps.platform)
+	self, err := ownIdentity(deps.platform, log)
 	if err != nil {
 		return err
 	}
@@ -128,10 +128,16 @@ func runDaemon(ctx context.Context, logTo io.Writer, deps daemonDeps) error {
 
 // ownIdentity recognises this process, and every other one running the same
 // build, such as `trapline baits remove`.
-func ownIdentity(p respond.Platform) (*policy.Self, error) {
+//
+// A build without the hardened runtime knows only itself: others could load
+// code into the rest.
+func ownIdentity(p respond.Platform, log *slog.Logger) (*policy.Self, error) {
 	me, err := p.Inspect(os.Getpid())
 	if err != nil {
 		return nil, fmt.Errorf("look up this process: %w", err)
+	}
+	if !me.Process.Hardened {
+		log.Warn("this build isn't hardened, so other trapline commands that open decoys raise alerts; build it with make build")
 	}
 	self := policy.NewSelf(policy.Identity{SigningID: me.Process.SigningID, TeamID: me.Process.TeamID, CDHash: me.Process.CDHash})
 	self.Add(me.Process.PID, me.Process.PIDVersion)

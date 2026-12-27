@@ -22,7 +22,7 @@ make ci
 
 | Task | Command |
 |---|---|
-| Build `bin/trapline` | `make build` |
+| Build `bin/trapline`, signed for the hardened runtime (a plain `go build` isn't, and the daemon doesn't take it for Trapline) | `make build` |
 | Tests with race detector and per-package coverage tiers | `make test` |
 | Lint and format check (golangci-lint, pinned version) | `make lint` |
 | Fix formatting | `make fmt` |
