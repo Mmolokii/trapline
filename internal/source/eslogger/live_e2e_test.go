@@ -22,6 +22,7 @@ import (
 	"path/filepath"
 	"strconv"
 	"strings"
+	"sync/atomic"
 	"syscall"
 	"testing"
 	"time"
@@ -192,4 +193,32 @@ func tryEsloggerChild() (int, bool) {
 	}
 	pid, err := strconv.Atoi(fields[0])
 	return pid, err == nil
+}
+
+// Trapline takes a gap in global_seq_num for lost events. This holds only if
+// eslogger leaves no gaps of its own, for example for events it hides. A
+// loaded runner can really lose some, so a few are logged rather than failed.
+func TestE2ENoGapsWithoutLoss(t *testing.T) {
+	requireRoot(t)
+	p := probe(t, "gaps")
+	var lines atomic.Int64
+	pf := NewPrefilter(true, p)
+	cfg := Config{Keep: func(l []byte) bool { lines.Add(1); return pf.Keep(l) }}
+	s, err := Start(context.Background(), cfg)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer func() { _ = s.Close() }()
+	go func() {
+		for range s.Events() {
+		}
+	}()
+	for end := time.Now().Add(10 * time.Second); time.Now().Before(end); time.Sleep(10 * time.Millisecond) {
+		openOnce(t, p)
+	}
+	h := s.Health()
+	t.Logf("%d lines, %d events missing; %s %s %s", lines.Load(), h.Dropped, h.State, h.Reason, h.Detail)
+	if n := lines.Load(); n == 0 || h.Dropped > uint64(n)/100 {
+		t.Errorf("%d of %d missing: eslogger's numbers can't be used to find lost events", h.Dropped, n)
+	}
 }
