@@ -168,7 +168,7 @@ Two harmless stealers copy browser profiles, wallets, keys, `.env` files and doc
 
 ### Method
 
-- **Machines:** GitHub's `macos-15` (15.8.3, 24H241) and `macos-26` (26.7.3, 25G342) runners, with SIP disabled. Measured 2026-12-27 in [run 52031368853](https://github.com/Mmolokii/trapline/actions/runs/52031368853), and once more on `macos-26` in [run 52030485041](https://github.com/Mmolokii/trapline/actions/runs/52030485041).
+- **Machines:** GitHub's `macos-15` (15.8.3, 24H241) and `macos-26` (26.7.3, 25G342) runners, with SIP disabled. Measured 2026-12-27 in three runs: [1](https://github.com/Mmolokii/trapline/actions/runs/52030485041) (`macos-26` only), [2](https://github.com/Mmolokii/trapline/actions/runs/52031368853) and [3](https://github.com/Mmolokii/trapline/actions/runs/52034995925).
 - **Setup:** `scripts/e2e-stealer.sh` plants the decoys and runs both stealers with nothing watching: both upload everything. Then it installs Trapline, sets it to enforcing, and runs each three times in the runner's almost empty home and three times with 200 documents of 1 MB to copy as well.
 - **Times** are from the stealer's first step. A stealer counts as stopped if it never started to zip.
 - **A fault in the first run:** the test's own listener hung up early, so most of the script's upload was lost. How far each stealer got isn't affected.
@@ -176,17 +176,19 @@ Two harmless stealers copy browser profiles, wallets, keys, `.env` files and doc
 
 ### Results
 
-| Stealer | Home | macOS 26, first run | macOS 15 | macOS 26, second run |
-|---|---|---|---|---|
-| Compiled | 200 documents | 3 of 3 stopped, frozen at 26–32 ms | 3 of 3, at 23–29 ms | 3 of 3, at 135–192 ms |
-| Compiled | almost empty | 3 of 3 stopped, frozen at 23–30 ms | 3 of 3, at 27–35 ms | **0 of 3**: zipping at 45–48 ms, uploaded at 50–58 ms |
-| Shell script | 200 documents | 1 of 3 stopped | 1 of 3 | 0 of 3 |
-| Shell script | almost empty | 0 of 3 stopped | 0 of 3 | 0 of 3 |
+Stopped before the zip:
 
-Every stealer was noticed: 36 of 36.
+| Stealer | Home | macOS 26, run 1 | macOS 15, run 2 | macOS 26, run 2 | macOS 15, run 3 | macOS 26, run 3 | Total |
+|---|---|---|---|---|---|---|---|
+| Compiled | 200 documents | 3 of 3 | 3 of 3 | 3 of 3 | 3 of 3 | 3 of 3 | **15 of 15** |
+| Compiled | almost empty | 3 of 3 | 3 of 3 | 0 of 3 | 0 of 3 | 0 of 3 | **6 of 15** |
+| Shell script | 200 documents | 1 of 3 | 1 of 3 | 0 of 3 | 0 of 3 | 0 of 3 | **2 of 15** |
+| Shell script | almost empty | 0 of 3 | 0 of 3 | 0 of 3 | 0 of 3 | 0 of 3 | **0 of 15** |
 
-- **It is a race.** Trapline froze the compiled stealer 20 to 164 ms after it touched its first decoy. A stealer that needs less than that to finish gets away, and the freeze never undoes what was already copied: between 3 and 119 files in the second run's stopped trials.
-- **Where the first decoy is matters.** The browser decoy is picked at random. In the first two columns the stealer found it 2 to 6 ms after starting, with most of its search still ahead. In the last column it was Brave's, one folder deeper, found after 11 to 30 ms, near the end of the search. Why the freezes there also took longer isn't known.
+Every stealer was noticed: 60 of 60.
+
+- **It is a race.** Trapline froze the compiled stealer 20 to 164 ms after it touched its first decoy. The nine that got away started to zip after 35 to 55 ms and had uploaded everything after 40 to 62 ms. The freeze never undoes what was already copied: up to 119 files in the trials that were stopped.
+- **There are two groups.** In the first two columns the stealer touched a decoy 2 to 6 ms after starting and was frozen 20 to 32 ms after that. In the other three it touched its first decoy after 10 to 30 ms and, where it was stopped, was frozen 118 to 164 ms after that. The browser decoy is picked at random: it was Opera's and Chromium's in the first two columns, and Brave's, one folder deeper, in the other three. Why the freeze is slower in the second group isn't known.
 - **A shell script is usually not stopped.** Each `cp` has exited by the time its event arrives, and Trapline never freezes Apple's `bash`. In the two trials that stopped, a `cp` was still running and was frozen, so the script waited for it (#126).
 
 CI fails if a stealer goes unnoticed, or if the compiled one starts to zip when it has documents to copy. The other results are only reported.
