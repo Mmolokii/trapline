@@ -6,6 +6,7 @@ import (
 	"errors"
 	"os"
 	"path/filepath"
+	"strings"
 	"testing"
 )
 
@@ -95,5 +96,22 @@ func TestLoadMissingDirectory(t *testing.T) {
 	c, src, err := load(p, os.Getuid())
 	if err != nil || src != SourceDefaults || c.Mode != ModeLearning {
 		t.Errorf("got %+v, %q, %v; want defaults", c, src, err)
+	}
+}
+
+// Whoever can read a sink's url or token can read the alerts or stop them.
+func TestLoadRefusesReadableSecrets(t *testing.T) {
+	const sink = "sinks:\n  ntfy: {url: https://ntfy.sh/hunter2}\n"
+	for _, perm := range []os.FileMode{0o644, 0o640, 0o604} {
+		p := writeConfig(t, sink, perm)
+		if _, _, err := load(p, os.Getuid()); !errors.Is(err, ErrInsecure) || !strings.Contains(err.Error(), "chmod 600") || strings.Contains(err.Error(), "hunter2") {
+			t.Errorf("perm %o: %v", perm, err)
+		}
+	}
+	if _, _, err := load(writeConfig(t, sink, 0o600), os.Getuid()); err != nil {
+		t.Error(err)
+	}
+	if _, _, err := load(writeConfig(t, "sinks: {redact_paths: false}\n", 0o644), os.Getuid()); err != nil {
+		t.Errorf("no secret, no reason to refuse: %v", err)
 	}
 }

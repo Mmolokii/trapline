@@ -24,6 +24,10 @@ type Identity struct {
 //     builds: any program can claim the identifier "trapline", but not the
 //     hash of our binary.
 //
+// The last two need the hardened runtime. Without it anyone can start our
+// program with a library of their own in it, which would then read baits as
+// Trapline.
+//
 // A process that has a signature which is no longer valid is never Trapline,
 // even if registered: something changed its code while it ran.
 type Self struct {
@@ -60,8 +64,8 @@ func (s *Self) Is(p event.Process) bool {
 	if ok && v == p.PIDVersion {
 		return true
 	}
-	if !p.SignatureValid {
-		return false // unsigned: no identity to compare
+	if !p.SignatureValid || !p.Hardened {
+		return false // no identity to compare, or one that anyone can borrow
 	}
 	if s.id.TeamID != "" && p.TeamID == s.id.TeamID && s.id.SigningID != "" && p.SigningID == s.id.SigningID {
 		return true
