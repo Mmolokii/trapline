@@ -72,6 +72,18 @@ func TestLogsTable(t *testing.T) {
 	}
 }
 
+func TestLogsShowsTampering(t *testing.T) {
+	r := audit.NewDetection(detect.Incident{
+		ID: "c", Time: logsNow, Category: "tamper", Decoy: "frozen-process", Bait: "/private/tmp/evil", Kind: "unfreeze",
+		Process: event.Process{PID: 7, Executable: "/bin/kill"}, Target: &event.Process{PID: 42},
+	}, policy.Decision{Action: policy.ActionAlert, Reason: "why"})
+	for _, w := range []string{"tampered (unfreeze)", "alert", "tamper/frozen-process", "kill (PID 7)", "tried to wake frozen PID 42 (/private/tmp/evil); why"} {
+		if got := row(r); !strings.Contains(got, w) {
+			t.Errorf("row misses %q: %s", w, got)
+		}
+	}
+}
+
 func TestLogsFilters(t *testing.T) {
 	f := logsFixture(t)
 	for name, tc := range map[string]struct {
