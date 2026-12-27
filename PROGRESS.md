@@ -177,6 +177,11 @@ M2's definition of done is met: five categories planted on a real Mac, remove le
   - **Found on the way.** Go's linker signs ad-hoc builds with the identifier `a.out`, so only the cdhash identifies a dev build. `codesign -dv` doesn't print the cdhash; `-dvvv` does. `cp -c` reads before cloning, so dedupe makes one incident.
   - **Not covered.** A Finder spacebar preview, which renders in `QuickLookUIService`, isn't recorded. The 24-hour measurement of who touches the bait folders moved to #89
 
+## M6 status
+
+**Done**
+- **#39**: [ADR 0008](docs/adr/0008-alert-ui-osascript-first-then-a-swift-helper.md): alerts through osascript first, then a small Swift helper app that only draws
+
 ## M5 status
 
 **Done**

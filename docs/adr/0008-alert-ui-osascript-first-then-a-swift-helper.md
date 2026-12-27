@@ -1,6 +1,6 @@
 # 0008. Show alerts with osascript first, then with a small Swift helper app
 
-- **Status:** Proposed
+- **Status:** Accepted
 - **Date:** 2026-12-27
 - **Milestone:** M6 (#39; built in #40 and #41)
 
