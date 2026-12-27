@@ -425,3 +425,27 @@ func (r *Responder) awaitExit(p event.Process) error {
 		}
 	}
 }
+
+// Restore remembers that p was frozen at since for an incident, before the
+// daemon restarted, so that waking it is noticed again. It returns why not,
+// if p isn't that process any more or is no longer frozen.
+func (r *Responder) Restore(p event.Process, m Method, incident string, since time.Time) error {
+	r.mu.Lock()
+	defer r.mu.Unlock()
+	live, err := r.os.Inspect(p.PID)
+	switch {
+	case err != nil:
+		return err
+	// PIDs and pidversions start again when the Mac does, so the start time
+	// and the code count too.
+	case live.Process.PIDVersion != p.PIDVersion, live.Start.After(since), live.Process.CDHash != p.CDHash:
+		return detect.ErrNoProcess
+	case !live.Suspended:
+		return ErrRunning
+	}
+	r.remember(p, freeze{method: m, incident: incident, since: since})
+	return nil
+}
+
+// ErrRunning means that a process Trapline froze runs again.
+var ErrRunning = errors.New("the process is running")

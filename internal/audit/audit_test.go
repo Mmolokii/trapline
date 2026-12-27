@@ -436,3 +436,46 @@ func BenchmarkAppend(b *testing.B) {
 		}
 	}
 }
+
+func TestFrozen(t *testing.T) {
+	f := testFiles(t)
+	if got, err := f.Frozen(); len(got) != 0 || err != nil {
+		t.Errorf("without a log: %v, %v", got, err)
+	}
+	l := open(t, f)
+	at := time.Date(2026, 12, 26, 12, 0, 0, 0, time.UTC)
+	act := func(id, action string, status respond.Status, pid int, version uint32) {
+		t.Helper()
+		at = at.Add(time.Second)
+		o := respond.Outcome{Action: action, Status: status, Process: event.Process{PID: pid, PIDVersion: version}, At: at}
+		if err := l.Append(NewAction(incident(id), o)); err != nil {
+			t.Fatal(err)
+		}
+	}
+	const done = respond.StatusDone
+	act("stays", "freeze", done, 1, 1)
+	act("resumed", "freeze", done, 2, 1)
+	act("resumed", "resume", done, 2, 1)
+	act("killed", "freeze", done, 3, 1)
+	act("killed", "kill", done, 3, 1)
+	act("failed", "freeze", respond.StatusFailed, 4, 1)
+	act("not resumed", "freeze", done, 5, 1)
+	act("not resumed", "resume", respond.StatusFailed, 5, 1)
+	act("exited", "freeze", done, 6, 1)
+	act("exited", "kill", respond.StatusExited, 6, 1)
+	act("tamper", "freeze", done, 1, 1) // woken and frozen again
+	act("tamper", "freeze", respond.StatusAlready, 1, 1)
+	act("same pid", "freeze", done, 1, 2)
+	act("again", "freeze", done, 2, 1) // after it was resumed
+	if err := l.Append(NewDetection(incident("detection"), policy.Decision{})); err != nil {
+		t.Fatal(err)
+	}
+	got, err := f.Frozen()
+	var ids []string
+	for _, r := range got {
+		ids = append(ids, r.ID)
+	}
+	if err != nil || strings.Join(ids, ",") != "stays,again,not resumed,same pid" {
+		t.Errorf("Frozen() = %v, %v", ids, err)
+	}
+}

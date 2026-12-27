@@ -335,6 +335,44 @@ func (f Files) Read(visit func(r Record, line []byte) error) (skipped int, err e
 	return skipped, nil
 }
 
+// Frozen returns the freezes that nothing in the log has undone since, one
+// for each process and in order: the first one, which names the incident.
+// The processes may have gone in the meantime.
+func (f Files) Frozen() ([]Record, error) {
+	type process struct {
+		pid        int
+		pidversion uint32
+	}
+	var order []process
+	frozen := map[process]Record{}
+	_, err := f.Read(func(r Record, _ []byte) error {
+		if r.Kind != KindAction || r.Action == nil {
+			return nil
+		}
+		p := process{r.Process.PID, r.Process.PIDVersion}
+		_, known := frozen[p]
+		switch {
+		case r.Action.Type == "freeze" && r.Action.Status == respond.StatusDone && !known:
+			frozen[p] = r
+			order = append(order, p)
+		case r.Action.Type != "freeze" && r.Action.Status == respond.StatusDone, r.Action.Status == respond.StatusExited:
+			delete(frozen, p)
+		}
+		return nil
+	})
+	if errors.Is(err, fs.ErrNotExist) {
+		err = nil
+	}
+	var out []Record
+	for _, p := range order {
+		if r, ok := frozen[p]; ok {
+			out = append(out, r)
+			delete(frozen, p) // it can be in order twice
+		}
+	}
+	return out, err
+}
+
 var errKeepsRotating = errors.New("the audit log was rotated every time it was opened; try again")
 
 const openAttempts = 100
