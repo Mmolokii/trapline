@@ -4,6 +4,8 @@ import (
 	"context"
 	"encoding/json"
 	"fmt"
+	"maps"
+	"slices"
 	"time"
 
 	"github.com/Mmolokii/trapline/internal/config"
@@ -31,6 +33,7 @@ const (
 	ProblemAudit    ProblemCode = "audit-log" // the last record couldn't be written
 	ProblemBacklog  ProblemCode = "backlog"   // incidents came too fast, less than a minute ago
 	ProblemPanic    ProblemCode = "panic"     // a bug: some events weren't dealt with
+	ProblemSink     ProblemCode = "sink"      // the last alert to a service outside this Mac failed
 )
 
 // Status is how the daemon is doing. It names no bait, because whatever
@@ -112,6 +115,12 @@ func (d *Daemon) Status() Status {
 	}
 	if s.panics > 0 {
 		add(ProblemPanic, fmt.Sprintf("%d event(s) not dealt with", s.panics))
+	}
+	if d.o.Notify != nil {
+		failing := d.o.Notify.Failing()
+		for _, name := range slices.Sorted(maps.Keys(failing)) {
+			add(ProblemSink, fmt.Sprintf("alerts can't be sent to %s: %s", name, failing[name]))
+		}
 	}
 	return out
 }
