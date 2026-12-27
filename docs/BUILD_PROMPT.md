@@ -95,7 +95,7 @@ A critical pass over sections 1–10 found the problems below. Each amendment ov
 | **Responder** | daemon | Freezes with `pid_suspend` (falls back to `SIGSTOP`), kills with `SIGKILL`, verifies the pidversion before acting so a recycled PID is never hit, refuses to touch launchd, the kernel, its own process or other critical system processes. |
 | **Audit log** | daemon | Append-only JSON Lines, one record per detection and per action, root-owned 0600, rotated by size. |
 | **IPC** | daemon | Unix socket at `/var/run/trapline.sock`. Every connection's peer UID is checked with `getpeereid`; read-only queries need the console user, changes need admin group membership. |
-| **Agent** | each logged-in user | A root daemon can't post notifications into a user session, so a LaunchAgent subscribes to alerts over IPC and shows them. MVP: `osascript`. v1.0: a small signed Swift helper app with a detailed alert window and action buttons ([ADR 0008](adr/README.md#reserved)). |
+| **Agent** | each logged-in user | A root daemon can't post notifications into a user session, so a LaunchAgent subscribes to alerts over IPC and shows them. MVP: `osascript`. v1.0: a small signed Swift helper app with a detailed alert window and action buttons ([ADR 0008](adr/0008-alert-ui-osascript-first-then-a-swift-helper.md)). |
 | **CLI** | user | Cobra. Talks to the daemon over IPC. `install` and `uninstall` need `sudo`. |
 | **Bait engine** | daemon (on plant/refresh) | Generators per category, a placement planner, installed-app detection, safety rules and the manifest. |
 
