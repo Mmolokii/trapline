@@ -123,6 +123,8 @@ func replay(t *testing.T, sc scenario, lines [][]byte) map[string]*outcome {
 		if err != nil {
 			t.Fatalf("decode: %v", err)
 		}
+		// Recorded before builds were hardened.
+		e.Process.Hardened = e.Process.Hardened || strings.EqualFold(e.Process.CDHash, sc.CDHash)
 		hits := m.Match(e)
 		for _, h := range hits {
 			pf.Add(h.Added...)
