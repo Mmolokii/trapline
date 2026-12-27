@@ -20,6 +20,7 @@ func TestDefault(t *testing.T) {
 		LearningDays: 7,
 		FreezeScope:  FreezeUntrustedAncestors,
 		Baits:        Baits{Categories: []Category{CategoryWallet, CategoryBrowser, CategoryAWS, CategorySSH, CategoryEnv}},
+		Sinks:        Sinks{RedactPaths: true},
 	}
 	if !reflect.DeepEqual(c, want) {
 		t.Errorf("Default() = %+v, want %+v", c, want)
@@ -60,6 +61,7 @@ baits:
 	want := Config{
 		Version: 1, Mode: ModeEnforcing, LearningDays: 14, FreezeScope: FreezeProcess,
 		Baits: Baits{Categories: []Category{CategorySSH, CategoryAWS}},
+		Sinks: Sinks{RedactPaths: true},
 	}
 	if !reflect.DeepEqual(c, want) {
 		t.Errorf("got %+v, want %+v", c, want)

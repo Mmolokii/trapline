@@ -15,7 +15,7 @@ _Last updated: 2026-12-26_ · **Build mode** (no learner tasks)
 | M4 · Response | 🟡 In progress |
 | M5 · Daemon, IPC and CLI | 🟡 In progress |
 | M5.5 · Dogfood week | ⚪ Not started |
-| M6 · Alerts and UX | ⚪ Not started |
+| M6 · Alerts and UX | 🟡 In progress |
 | M7 · Packaging and release | ⚪ Not started |
 | M8 · Hardening and v1.0 | ⚪ Not started |
 
@@ -180,6 +180,7 @@ M2's definition of done is met: five categories planted on a real Mac, remove le
 ## M6 status
 
 **Done**
+- **#43**: alerts can also go to ntfy, Discord or any JSON webhook (`internal/notify`), with user names removed. Tested against local TLS servers, not yet against the real services
 - **#39**: [ADR 0008](docs/adr/0008-alert-ui-osascript-first-then-a-swift-helper.md): alerts through osascript first, then a small Swift helper app that only draws
 
 ## M5 status

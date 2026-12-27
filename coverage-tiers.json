@@ -35,6 +35,11 @@
       "pattern": "internal/ipc/...",
       "min": 90,
       "why": "decides which user may tell the root daemon what to do (ADR 0004)"
+    },
+    {
+      "pattern": "internal/notify/...",
+      "min": 90,
+      "why": "sends data off this Mac: redaction and keeping secrets out of the logs live here"
     }
   ],
   "exempt": {
