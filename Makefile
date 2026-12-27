@@ -15,7 +15,7 @@ GOLANGCI_LINT_VERSION := 2.15.0
 # Packages that must build on any OS: everything downstream of the event
 # source works on platform-neutral events (DESIGN.md §6). Add each new
 # portable package here.
-PORTABLE_PKGS := ./internal/audit ./internal/bait ./internal/config ./internal/detect ./internal/event/... ./internal/ipc ./internal/policy ./internal/respond ./internal/source ./internal/source/sourcetest ./internal/source/eslogger ./internal/source/replay
+PORTABLE_PKGS := ./internal/audit ./internal/bait ./internal/config ./internal/daemon ./internal/detect ./internal/event/... ./internal/ipc ./internal/policy ./internal/respond ./internal/source ./internal/source/sourcetest ./internal/source/eslogger ./internal/source/replay
 
 VERSION ?= $(shell git describe --tags --always --dirty 2>/dev/null || echo dev)
 COMMIT  ?= $(shell git rev-parse --short HEAD 2>/dev/null || echo none)
@@ -39,7 +39,7 @@ test: ## Unit tests with the race detector and per-package coverage tiers (cover
 	go run ./tools/covercheck -profile coverage.out -config coverage-tiers.json
 
 .PHONY: e2e
-e2e: e2e-respond e2e-tamper ## Live tests against the real eslogger and process control (asks for sudo; needs Full Disk Access on a real Mac)
+e2e: e2e-respond e2e-tamper e2e-daemon ## Live tests against the real eslogger and process control (asks for sudo; needs Full Disk Access on a real Mac)
 	go test -c -tags e2e -o bin/eslogger-e2e.test ./internal/source/eslogger
 	sudo ./bin/eslogger-e2e.test -test.run '^TestE2E' -test.count=1 -test.v
 
@@ -47,6 +47,11 @@ e2e: e2e-respond e2e-tamper ## Live tests against the real eslogger and process 
 e2e-respond: ## Live test of freeze, resume and kill (asks for sudo; acts only on a process it starts)
 	go test -c -tags e2e -o bin/respond-e2e.test ./internal/platform/darwin
 	sudo ./bin/respond-e2e.test -test.run '^TestE2E(Freeze|Kill)' -test.count=1 -test.v
+
+.PHONY: e2e-daemon
+e2e-daemon: ## Live test of the whole daemon (asks for sudo; needs Full Disk Access on a real Mac)
+	go test -c -tags e2e -o bin/daemon-e2e.test ./internal/cli
+	sudo ./bin/daemon-e2e.test -test.run '^TestE2EDaemon' -test.count=1 -test.v
 
 .PHONY: e2e-tamper
 e2e-tamper: ## Live test of waking a frozen process (asks for sudo; needs Full Disk Access on a real Mac)

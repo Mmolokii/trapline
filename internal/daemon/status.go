@@ -1,0 +1,126 @@
+package daemon
+
+import (
+	"context"
+	"encoding/json"
+	"fmt"
+	"time"
+
+	"github.com/Mmolokii/trapline/internal/config"
+	"github.com/Mmolokii/trapline/internal/ipc"
+	"github.com/Mmolokii/trapline/internal/source"
+)
+
+// MethodStatus asks for a Status. The console user may.
+const MethodStatus = "status"
+
+// Problem is something that keeps Trapline from working fully.
+type Problem struct {
+	Code   ProblemCode `json:"code"`
+	Detail string      `json:"detail,omitempty"`
+}
+
+// ProblemCode is a stable name for a kind of problem.
+type ProblemCode string
+
+// The problems. With the first two, touches of baits go unnoticed.
+const (
+	ProblemSource   ProblemCode = "source"    // Status.Source says what is wrong
+	ProblemNoBaits  ProblemCode = "no-baits"  // nothing is planted
+	ProblemManifest ProblemCode = "manifest"  // the list of baits can't be read
+	ProblemAudit    ProblemCode = "audit-log" // the last record couldn't be written
+	ProblemBacklog  ProblemCode = "backlog"   // incidents came too fast, less than a minute ago
+	ProblemPanic    ProblemCode = "panic"     // a bug: some events weren't dealt with
+)
+
+// Status is how the daemon is doing. It names no bait, because whatever
+// runs as the console user can ask for it.
+type Status struct {
+	Version string `json:"version"`
+	// Protected means that a touch of a bait would be noticed now. There can
+	// be problems all the same.
+	Protected bool          `json:"protected"`
+	Problems  []Problem     `json:"problems"`
+	Mode      config.Mode   `json:"mode"`
+	Baits     int           `json:"baits"`
+	Started   time.Time     `json:"started"`
+	Source    source.Health `json:"source"`
+	Incidents uint64        `json:"incidents"` // since the start, allowed ones included
+	Panics    uint64        `json:"panics"`
+	// LastDetection is the last touch that wasn't allowed.
+	LastDetection time.Time `json:"last_detection,omitzero"`
+}
+
+// state is what the stages report about themselves.
+type state struct {
+	started       time.Time
+	src           source.Source
+	baits         int
+	incidents     uint64
+	panics        uint64
+	lastDetection time.Time
+	backlogAt     time.Time
+	auditErr      error
+	baitsErr      error
+}
+
+func (d *Daemon) count(f func(s *state)) {
+	d.mu.Lock()
+	defer d.mu.Unlock()
+	f(&d.st)
+}
+
+func (d *Daemon) setSource(src source.Source) { d.count(func(s *state) { s.src = src }) }
+
+// Status reports on the source and every stage.
+func (d *Daemon) Status() Status {
+	d.mu.Lock()
+	s := d.st
+	d.mu.Unlock()
+	out := Status{
+		Version: d.o.Version, Problems: []Problem{}, Mode: d.o.Config.Mode, Baits: s.baits, Started: s.started,
+		Source:    source.Health{State: source.StateStarting, Since: s.started},
+		Incidents: s.incidents, Panics: s.panics, LastDetection: s.lastDetection,
+	}
+	if s.src != nil {
+		out.Source = s.src.Health()
+	}
+	out.Protected = out.Source.State.Protecting() && s.baits > 0
+	add := func(c ProblemCode, detail string) { out.Problems = append(out.Problems, Problem{c, detail}) }
+	if out.Source.State != source.StateHealthy {
+		add(ProblemSource, "")
+	}
+	if s.baits == 0 {
+		add(ProblemNoBaits, "")
+	}
+	// The errors themselves can hold paths; the daemon's log has them.
+	if s.baitsErr != nil {
+		add(ProblemManifest, "the list of baits can't be read; the daemon's log says why")
+	}
+	if s.auditErr != nil {
+		add(ProblemAudit, "the last record couldn't be written; the daemon's log says why")
+	}
+	if !s.backlogAt.IsZero() && time.Since(s.backlogAt) < backlogShownFor {
+		add(ProblemBacklog, "")
+	}
+	if s.panics > 0 {
+		add(ProblemPanic, fmt.Sprintf("%d event(s) not dealt with", s.panics))
+	}
+	return out
+}
+
+// serve answers clients. Without it Trapline still detects and freezes.
+func (d *Daemon) serve(ctx context.Context) {
+	s := ipc.Server{
+		Access: d.o.Access,
+		Log:    d.o.Log.With("component", "ipc"),
+		Methods: map[string]ipc.Method{
+			MethodStatus: {Needs: ipc.Read, Handle: func(context.Context, int, json.RawMessage) (any, error) {
+				return d.Status(), nil
+			}},
+		},
+	}
+	if err := s.Serve(ctx, d.o.Listener); err != nil && ctx.Err() == nil {
+		d.log.Error("the socket stopped; commands can't reach the daemon", "err", err)
+	}
+}
