@@ -8,6 +8,19 @@ set -euo pipefail
 bin=$1
 codesign --force --sign - --options runtime --identifier trapline "$bin"
 codesign --verify --strict "$bin"
+signature=$(codesign -dv "$bin" 2>&1)
+if ! grep -Eq '^CodeDirectory .*flags=0x[0-9a-f]+\([a-z,-]*runtime' <<<"$signature"; then
+  echo "harden.sh: $bin isn't signed for the hardened runtime" >&2
+  exit 1
+fi
+
+# With System Integrity Protection off, as on GitHub's runners, macOS lets
+# libraries into hardened programs too, so there is nothing to try.
+sip=$(csrutil status)
+if [[ $sip != *"status: enabled."* ]]; then
+  echo "$bin: signed for the hardened runtime. NOT TRIED whether other code can be loaded into it: SIP isn't enabled here"
+  exit 0
+fi
 
 # These stay in bin/: macOS's syspolicyd crashes if a program's file goes away
 # just after it was started (#131).
