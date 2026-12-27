@@ -169,6 +169,9 @@ const (
 // signing ID, team ID and cdhash don't change then (ESMessageCore.h).
 const csValid = 0x1
 
+// csRuntime is CS_RUNTIME: the hardened runtime.
+const csRuntime = 0x10000
+
 // es_destination_type_t for rename.
 const (
 	destExistingFile = 0
@@ -285,6 +288,7 @@ func (d *decoder) process(field string, p *processJSON) event.Process {
 	}
 	if p.CodesigningFlags != nil {
 		out.SignatureValid = *p.CodesigningFlags&csValid != 0
+		out.Hardened = *p.CodesigningFlags&csRuntime != 0
 	}
 	if p.SigningID != nil {
 		out.SigningID = *p.SigningID
