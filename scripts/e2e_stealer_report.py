@@ -55,7 +55,7 @@ def trial(name, pid, folder):
         "first_touch_ms": ms(min(when(r["time"]) for r in detections)) if detections else None,
         "detections": len(detections),
         "by": sorted({r["process"]["signing_id"] for r in detections}),
-        "actions": sorted({f'{r["action"]["type"]} {r["process"]["signing_id"]}: {r["action"]["status"]}' for r in actions}),
+        "actions": sorted({f'{r["action"]["type"]} {r["process"]["signing_id"]}: {r["action"]["status"]} {r["action"].get("reason", "")}'.strip() for r in actions}),
         "stealer_frozen_ms": ms(when(own[0]["time"])) if own else None,
         "files_copied": copied,
         "files_uploaded": stolen,

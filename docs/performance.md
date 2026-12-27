@@ -161,3 +161,32 @@ go test -run '^$' -bench Append -benchtime 500x -count 5 ./internal/audit
 | `Append` | 3.74–3.80 ms |
 
 A freeze must therefore not wait for the log: the daemon (M5) freezes first and records the detection afterwards.
+
+## Simulated stealers (M5.5, #38)
+
+Two harmless stealers copy browser profiles, wallets, keys, `.env` files and documents, in that order, then zip the copies and upload the zip to the same machine. One is a compiled program (`test/e2e/stealer`), the other a shell script that uses `cp`, `ditto` and `nc` (`test/e2e/stealer.sh`). Neither pauses on purpose.
+
+### Method
+
+- **Machines:** GitHub's `macos-15` (15.8.3, 24H241) and `macos-26` (26.7.3, 25G342) runners, with SIP disabled. Measured 2026-12-27 in [run 52031368853](https://github.com/Mmolokii/trapline/actions/runs/52031368853), and once more on `macos-26` in [run 52030485041](https://github.com/Mmolokii/trapline/actions/runs/52030485041).
+- **Setup:** `scripts/e2e-stealer.sh` plants the decoys and runs both stealers with nothing watching: both upload everything. Then it installs Trapline, sets it to enforcing, and runs each three times in the runner's almost empty home and three times with 200 documents of 1 MB to copy as well.
+- **Times** are from the stealer's first step. A stealer counts as stopped if it never started to zip.
+- **A fault in the first run:** the test's own listener hung up early, so most of the script's upload was lost. How far each stealer got isn't affected.
+- **Not a real Mac.** This hasn't been repeated on one.
+
+### Results
+
+| Stealer | Home | macOS 26, first run | macOS 15 | macOS 26, second run |
+|---|---|---|---|---|
+| Compiled | 200 documents | 3 of 3 stopped, frozen at 26–32 ms | 3 of 3, at 23–29 ms | 3 of 3, at 135–192 ms |
+| Compiled | almost empty | 3 of 3 stopped, frozen at 23–30 ms | 3 of 3, at 27–35 ms | **0 of 3**: zipping at 45–48 ms, uploaded at 50–58 ms |
+| Shell script | 200 documents | 1 of 3 stopped | 1 of 3 | 0 of 3 |
+| Shell script | almost empty | 0 of 3 stopped | 0 of 3 | 0 of 3 |
+
+Every stealer was noticed: 36 of 36.
+
+- **It is a race.** Trapline froze the compiled stealer 20 to 164 ms after it touched its first decoy. A stealer that needs less than that to finish gets away, and the freeze never undoes what was already copied: between 3 and 119 files in the second run's stopped trials.
+- **Where the first decoy is matters.** The browser decoy is picked at random. In the first two columns the stealer found it 2 to 6 ms after starting, with most of its search still ahead. In the last column it was Brave's, one folder deeper, found after 11 to 30 ms, near the end of the search. Why the freezes there also took longer isn't known.
+- **A shell script is usually not stopped.** Each `cp` has exited by the time its event arrives, and Trapline never freezes Apple's `bash`. In the two trials that stopped, a `cp` was still running and was frozen, so the script waited for it (#126).
+
+CI fails if a stealer goes unnoticed, or if the compiled one starts to zip when it has documents to copy. The other results are only reported.
