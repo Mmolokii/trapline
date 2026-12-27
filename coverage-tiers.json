@@ -25,6 +25,11 @@
       "pattern": "internal/config/...",
       "min": 90,
       "why": "the root daemon trusts it to choose the mode and which baits to plant; refusing an unsafe file lives here"
+    },
+    {
+      "pattern": "internal/ipc/...",
+      "min": 90,
+      "why": "decides which user may tell the root daemon what to do (ADR 0004)"
     }
   ],
   "exempt": {
