@@ -309,16 +309,17 @@ func TestNullSigningIDIsMissing(t *testing.T) {
 	}
 }
 
-func TestSignatureValid(t *testing.T) {
+func TestCodeSigningFlags(t *testing.T) {
 	for _, tt := range []struct {
-		flags uint32
-		want  bool
+		flags           uint32
+		valid, hardened bool
 	}{
-		{0x26010801, true},  // recorded on a platform binary
-		{0x26010800, false}, // the same with CS_VALID cleared
-		{0x1, true},
-		{0x0, false}, // unsigned
-		{0xfffffffe, false},
+		{0x26010801, true, true},  // recorded on a platform binary
+		{0x26010800, false, true}, // the same with CS_VALID cleared
+		{0x1, true, false},
+		{0x20002001, true, false}, // ad-hoc, as the Go linker signs
+		{0x0, false, false},       // unsigned
+		{0xfffeffff, true, false},
 	} {
 		m := firstLine(t, "open")
 		m["process"].(map[string]any)["codesigning_flags"] = tt.flags
@@ -326,8 +327,8 @@ func TestSignatureValid(t *testing.T) {
 		if err != nil {
 			t.Fatal(err)
 		}
-		if e.Process.SignatureValid != tt.want {
-			t.Errorf("flags %#x: SignatureValid = %v", tt.flags, e.Process.SignatureValid)
+		if e.Process.SignatureValid != tt.valid || e.Process.Hardened != tt.hardened {
+			t.Errorf("flags %#x: %+v", tt.flags, e.Process)
 		}
 	}
 }

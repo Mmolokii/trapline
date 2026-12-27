@@ -3,7 +3,8 @@
 #
 # Signing and notarization are added in M7, once an Apple Developer ID
 # exists (docs/BUILD_PROMPT.md, project settings). Until then release
-# binaries are unsigned and Gatekeeper will warn; the README says so.
+# binaries are only signed ad hoc, for the hardened runtime, and Gatekeeper
+# will warn; the README says so.
 version: 2
 
 project_name: trapline
@@ -33,6 +34,9 @@ builds:
 universal_binaries:
   - id: trapline
     replace: true
+    hooks:
+      post:
+        - ./scripts/harden.sh {{ .Path }}
 
 archives:
   - id: trapline

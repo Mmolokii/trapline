@@ -42,7 +42,7 @@ func liveDoctorDeps() doctorDeps {
 func liveDoctorOptions() doctor.Options {
 	in, baits := liveInstallDeps(), liveBaitsDeps()
 	build := ""
-	if me, err := (darwin.Control{}).Inspect(os.Getpid()); err == nil {
+	if me, err := (darwin.Control{}).Inspect(os.Getpid()); err == nil && me.Process.Hardened { // otherwise the daemon doesn't know it
 		build = me.Process.CDHash
 	}
 	return doctor.Options{

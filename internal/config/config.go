@@ -87,6 +87,8 @@ type Config struct {
 	FreezeScope FreezeScope `yaml:"freeze_scope"`
 	// Baits configures what is planted.
 	Baits Baits `yaml:"baits"`
+	// Sinks also sends alerts to services outside this Mac.
+	Sinks Sinks `yaml:"sinks"`
 }
 
 // Baits configures the bait engine.
@@ -105,6 +107,7 @@ func Default() Config {
 		LearningDays: 7,
 		FreezeScope:  FreezeUntrustedAncestors,
 		Baits:        Baits{Categories: Categories()},
+		Sinks:        Sinks{RedactPaths: true},
 	}
 }
 
@@ -151,7 +154,7 @@ func (c Config) Validate() error {
 		}
 		seen[cat] = true
 	}
-	return nil
+	return c.Sinks.validate()
 }
 
 // Parse decodes a configuration file over the defaults and validates it.
@@ -195,7 +198,8 @@ const (
 
 // Load reads the configuration at path, which must be a regular file owned by
 // root, not writable by group or others, in a directory with the same
-// properties. A missing file gives the defaults.
+// properties. If it configures a sink, only the owner may be able to read it.
+// A missing file gives the defaults.
 func Load(path string) (Config, Source, error) {
 	return load(path, 0)
 }
@@ -216,6 +220,16 @@ func load(path string, ownerUID int) (Config, Source, error) {
 	c, err := Parse(b)
 	if err != nil {
 		return Config{}, "", fmt.Errorf("%s: %w", path, err)
+	}
+	if c.Sinks.Enabled() {
+		// Whoever can read a Discord webhook's url can delete the webhook.
+		fi, err := f.Stat()
+		if err != nil {
+			return Config{}, "", fmt.Errorf("%s: %w", path, err)
+		}
+		if p := fi.Mode().Perm(); p&0o077 != 0 {
+			return Config{}, "", fmt.Errorf("%s: %w: it holds the secrets of an alert sink, and mode %04o lets others read them. Run: sudo chmod 600 '%s'", path, ErrInsecure, p, path)
+		}
 	}
 	return c, SourceFile, nil
 }
