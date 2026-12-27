@@ -133,6 +133,10 @@ type Process struct {
 	// above still name the original program then, so they mean nothing
 	// unless this is true. The zero value is the safe one: not valid.
 	SignatureValid bool `json:"signature_valid"`
+	// Hardened means that the program runs with Apple's hardened runtime.
+	// Without it, whoever starts the program can load code into it with
+	// DYLD_INSERT_LIBRARIES, and its signature and cdhash stay the same.
+	Hardened bool `json:"hardened,omitempty"`
 	// UID is the process's effective user ID.
 	UID uint32 `json:"uid"`
 	// TTY is the controlling terminal's device path, if any.

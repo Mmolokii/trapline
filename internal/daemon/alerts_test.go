@@ -158,7 +158,7 @@ func TestWhatStopsTheAgent(t *testing.T) {
 // frozen: it can be the user's own shell.
 func TestKillingTheAgent(t *testing.T) {
 	agent, killer := thief(50), thief(60)
-	agent.CDHash = "1111111111111111111111111111111111111111"
+	agent.CDHash, agent.Hardened = "1111111111111111111111111111111111111111", true
 	r := start(t, func(o *Options) {
 		o.Self = policy.NewSelf(policy.Identity{CDHash: agent.CDHash})
 		o.Program = func(net.Conn) (event.Process, error) { return agent, nil }
@@ -176,7 +176,7 @@ func TestKillingTheAgent(t *testing.T) {
 	r.emit(signal(killer, agent, 9))
 	r.emit(signal(killer, agent, 9)) // the same burst
 	uninstall := thief(51)           // Trapline's own
-	uninstall.CDHash = agent.CDHash
+	uninstall.CDHash, uninstall.Hardened = agent.CDHash, true
 	r.emit(signal(uninstall, agent, 9))
 	got := <-first
 	if len(got.Alerts) != 1 || !strings.Contains(got.Alerts[0].Body, "tried to stop Trapline's alerts") {
@@ -219,7 +219,7 @@ func TestOnlyTraplineGetsAlerts(t *testing.T) {
 // requests gets nothing.
 func TestAlertsNeedAKey(t *testing.T) {
 	agent := thief(50)
-	agent.CDHash = "11"
+	agent.CDHash, agent.Hardened = "11", true
 	d := New(Options{
 		Self: policy.NewSelf(policy.Identity{CDHash: "11"}), Log: slog.New(slog.DiscardHandler),
 		Program: func(net.Conn) (event.Process, error) { return agent, nil },

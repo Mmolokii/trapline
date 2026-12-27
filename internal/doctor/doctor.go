@@ -116,7 +116,11 @@ func (o Options) job() (loaded bool, c Check) {
 }
 
 func (o Options) configuration() Check {
-	if err := o.LoadConfig(); err != nil {
+	err := o.LoadConfig()
+	if errors.Is(err, fs.ErrPermission) { // it holds the address of an alert service
+		return Check{Name: "configuration", State: Skipped, Detail: "only root may read it", Fix: "sudo trapline doctor"}
+	}
+	if err != nil {
 		return Check{
 			Name: "configuration", State: Fail, Detail: err.Error(),
 			Fix: fmt.Sprintf("Correct %s, or remove it to use the defaults. Then: %s", config.DefaultPath, o.restart()),

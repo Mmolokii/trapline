@@ -149,11 +149,12 @@ func TestProblems(t *testing.T) {
 			func(r *rig) { r.statusErr = ipc.Errorf(ipc.CodeForbidden, "no") },
 			[]want{{"daemon", Fail, "with sudo"}},
 		},
-		"bad config":  {func(r *rig) { r.configErr = errors.New("line 3") }, []want{{"configuration", Fail, "line 3"}}},
-		"socket mode": {func(r *rig) { _ = os.Chmod(r.Socket.Path, 0o600) }, []want{{"socket", Fail, "kickstart"}}},
-		"no socket":   {func(r *rig) { r.Socket.Path += "2" }, []want{{"socket", Fail, "no such file"}}},
-		"old daemon":  {func(r *rig) { r.st.Version = "v0" }, []want{{"version", Warn, "v0"}}},
-		"no access":   {src(source.StateFailed, source.ReasonFDAMissing), []want{{"Full Disk Access", Fail, "Click +"}, {"file events", Fail, "as above"}}},
+		"private config": {func(r *rig) { r.configErr = fmt.Errorf("open: %w", fs.ErrPermission) }, []want{{"configuration", Skipped, "sudo trapline doctor"}}},
+		"bad config":     {func(r *rig) { r.configErr = errors.New("line 3") }, []want{{"configuration", Fail, "line 3"}}},
+		"socket mode":    {func(r *rig) { _ = os.Chmod(r.Socket.Path, 0o600) }, []want{{"socket", Fail, "kickstart"}}},
+		"no socket":      {func(r *rig) { r.Socket.Path += "2" }, []want{{"socket", Fail, "no such file"}}},
+		"old daemon":     {func(r *rig) { r.st.Version = "v0" }, []want{{"version", Warn, "v0"}}},
+		"no access":      {src(source.StateFailed, source.ReasonFDAMissing), []want{{"Full Disk Access", Fail, "Click +"}, {"file events", Fail, "as above"}}},
 		"stale access": {
 			func(r *rig) {
 				src(source.StateFailed, source.ReasonFDAMissing)(r)
