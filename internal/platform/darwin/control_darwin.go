@@ -106,7 +106,7 @@ const (
 type Control struct{}
 
 // Inspect describes a running process from what the kernel knows about it.
-// A zombie counts as exited.
+// A zombie counts as exited, and so does a process that is exiting.
 func (Control) Inspect(pid int) (respond.Live, error) {
 	k, err := unix.SysctlKinfoProc("kern.proc.pid", pid)
 	switch {
@@ -152,10 +152,15 @@ func (Control) Inspect(pid int) (respond.Live, error) {
 	}, nil
 }
 
-// gone reports whether pid has exited, after a call on it failed.
+// pExiting is P_WEXIT (sys/proc.h). The kernel sets it when a process starts
+// to exit.
+const pExiting = 0x00002000
+
+// gone reports whether pid has exited or is exiting, after a call on it
+// failed. Either way it runs no more of its code.
 func gone(pid int) bool {
 	k, err := unix.SysctlKinfoProc("kern.proc.pid", pid)
-	return err != nil || k.Proc.P_stat == sZombie
+	return err != nil || k.Proc.P_stat == sZombie || k.Proc.P_flag&pExiting != 0
 }
 
 // Suspend is pid_suspend. It fails if pid_suspend already stopped the

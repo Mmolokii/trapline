@@ -86,6 +86,26 @@ func TestInspectExitedProcess(t *testing.T) {
 	}
 }
 
+// TestInspectExitingProcess: between the start of its exit and being a
+// zombie, the kernel no longer describes a process. That is gone too, not an
+// error.
+func TestInspectExitingProcess(t *testing.T) {
+	for range 100 {
+		cmd := exec.CommandContext(t.Context(), "/usr/bin/true")
+		if err := cmd.Start(); err != nil {
+			t.Fatal(err)
+		}
+		var err error
+		for deadline := time.Now().Add(5 * time.Second); err == nil && time.Now().Before(deadline); {
+			_, err = Control{}.Inspect(cmd.Process.Pid)
+		}
+		_ = cmd.Wait()
+		if !errors.Is(err, detect.ErrNoProcess) {
+			t.Fatalf("a process that exits: %v", err)
+		}
+	}
+}
+
 func TestSignalNeedsTheRightPIDVersion(t *testing.T) {
 	p := startSleep(t)
 	c := Control{}
