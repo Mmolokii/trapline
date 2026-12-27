@@ -13,7 +13,7 @@ _Last updated: 2026-12-26_ · **Build mode** (no learner tasks)
 | M2 · Bait engine | ✅ Done (closing real-Mac run, 2026-12-01) |
 | M3 · Detection | 🟡 In progress |
 | M4 · Response | 🟡 In progress |
-| M5 · Daemon, IPC and CLI | ⚪ Not started |
+| M5 · Daemon, IPC and CLI | 🟡 In progress |
 | M5.5 · Dogfood week | ⚪ Not started |
 | M6 · Alerts and UX | ⚪ Not started |
 | M7 · Packaging and release | ⚪ Not started |
@@ -180,7 +180,12 @@ M2's definition of done is met: five categories planted on a real Mac, remove le
 ## M5 status
 
 **Done**
-- **#30**: the daemon's socket (`internal/ipc`). Nothing serves it until the daemon (#31).
+- **#31**: `trapline daemon` (`internal/daemon`) connects everything: a touched decoy is now noticed, its process frozen, and both recorded.
+  - **Freeze first**, then the log. Eight workers, so one slow check with Apple delays nobody else.
+  - **Found while connecting it**: a decoy copied and then opened within one eslogger batch went unseen, because lines were filtered ahead of the matching. Each event is now matched before the next line is read.
+  - **New decoys** are watched within about 2 s, without a restart.
+  - **Tests**: the attacks recorded on macOS 27.2.1 run through every stage into a real audit log; a full queue, a panic, a failing log and a slow shutdown each have one. `make e2e-daemon` runs the real thing as root
+- **#30**: the daemon's socket (`internal/ipc`). Served by the daemon (#31).
   - **Who is asking** comes from the kernel, and what they may do is looked up for every request, so a user who loses admin rights or the console loses access at once.
   - **Fails closed**: a method that doesn't say what it needs is a change, and a failed lookup is no access.
   - **Tests**: the real socket on macOS, every refusal, and a fuzz test (627,044 inputs in 40 s, no failure). Coverage 94.2%, 32 deliberate bugs caught.

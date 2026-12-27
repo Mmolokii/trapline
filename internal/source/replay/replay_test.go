@@ -296,3 +296,22 @@ func TestKeepSkipsLinesWithoutCountingThem(t *testing.T) {
 		t.Errorf("Health() = %+v", h)
 	}
 }
+
+// Handle sees each event before Keep sees the next line, and decides what is
+// delivered.
+func TestHandleRunsBetweenLines(t *testing.T) {
+	t0 := time.Date(2026, 12, 1, 0, 0, 0, 0, time.UTC)
+	in := bytes.Join([][]byte{fixtureLine(t, "open", t0), fixtureLine(t, "open", t0), fixtureLine(t, "signal", t0)}, []byte("\n"))
+	var order []string
+	s := New(t.Context(), bytes.NewReader(in), Options{
+		Keep:   func([]byte) bool { order = append(order, "keep"); return true },
+		Handle: func(e event.Event) bool { order = append(order, e.Op.String()); return e.Op == event.OpSignal },
+	})
+	got := drain(t, s, 5*time.Second)
+	if want := "keep open keep open keep signal"; strings.Join(order, " ") != want {
+		t.Errorf("order: %v", order)
+	}
+	if len(got) != 1 || got[0].Op != event.OpSignal || s.Health().Delivered != 3 {
+		t.Errorf("delivered %+v, health %+v", got, s.Health())
+	}
+}

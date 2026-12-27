@@ -1,0 +1,134 @@
+package cli
+
+import (
+	"context"
+	"fmt"
+	"io"
+	"log/slog"
+	"os"
+
+	"github.com/spf13/cobra"
+
+	"github.com/Mmolokii/trapline/internal/audit"
+	"github.com/Mmolokii/trapline/internal/bait"
+	"github.com/Mmolokii/trapline/internal/config"
+	"github.com/Mmolokii/trapline/internal/daemon"
+	"github.com/Mmolokii/trapline/internal/detect"
+	"github.com/Mmolokii/trapline/internal/event"
+	"github.com/Mmolokii/trapline/internal/ipc"
+	"github.com/Mmolokii/trapline/internal/platform/darwin"
+	"github.com/Mmolokii/trapline/internal/policy"
+	"github.com/Mmolokii/trapline/internal/respond"
+	"github.com/Mmolokii/trapline/internal/source"
+	"github.com/Mmolokii/trapline/internal/source/eslogger"
+	"github.com/Mmolokii/trapline/internal/version"
+)
+
+// daemonDeps are the parts of `daemon` that touch the OS.
+type daemonDeps struct {
+	euid         func() int
+	loadConfig   func() (config.Config, config.Source, error)
+	manifestPath string
+	owner        int // the uid the manifest must belong to: root
+	audit        audit.Files
+	socket       ipc.Socket
+	start        func(ctx context.Context, cfg eslogger.Config) (source.Source, error)
+	platform     respond.Platform
+	lookup       detect.ProcessLookup
+	notarization policy.NotarizationChecker
+	access       func(uid int) (ipc.Access, error)
+}
+
+func liveDaemonDeps() daemonDeps {
+	return daemonDeps{
+		euid:         os.Geteuid,
+		loadConfig:   func() (config.Config, config.Source, error) { return config.Load(config.DefaultPath) },
+		manifestPath: bait.DefaultManifestPath,
+		audit:        audit.Default(),
+		socket:       ipc.Default(),
+		start: func(ctx context.Context, cfg eslogger.Config) (source.Source, error) {
+			return eslogger.Start(ctx, cfg)
+		},
+		platform:     darwin.Control{},
+		lookup:       darwin.ProcessTable{},
+		notarization: darwin.NewNotarization(),
+		access:       darwin.UserAccess,
+	}
+}
+
+func newDaemonCommand(deps daemonDeps) *cobra.Command {
+	return &cobra.Command{
+		Use:   "daemon",
+		Short: "Watch the decoys and freeze what touches them",
+		Long: `Runs until it is stopped. It watches every planted decoy, freezes a process
+that touches one if the mode and the allowlist say so, and records it (see
+trapline logs). Its own log goes to standard error.
+
+Needs root, and Full Disk Access for the app you run it from.`,
+		Args: cobra.NoArgs,
+		RunE: func(cmd *cobra.Command, _ []string) error {
+			return runDaemon(cmd.Context(), cmd.ErrOrStderr(), deps)
+		},
+	}
+}
+
+func runDaemon(ctx context.Context, logTo io.Writer, deps daemonDeps) error {
+	if ctx == nil {
+		ctx = context.Background()
+	}
+	if deps.euid() != 0 {
+		return errNeedsRoot
+	}
+	log := slog.New(slog.NewJSONHandler(logTo, nil))
+	cfg, from, err := deps.loadConfig()
+	if err != nil {
+		return err
+	}
+	log.Info("configuration loaded", "from", from, "mode", cfg.Mode, "freeze_scope", cfg.FreezeScope)
+	self, err := ownIdentity(deps.platform)
+	if err != nil {
+		return err
+	}
+	// The socket comes first: having it means that no other daemon runs, and
+	// so that nobody else writes to the audit log.
+	l, err := deps.socket.Listen()
+	if err != nil {
+		return err
+	}
+	records, err := deps.audit.Open(log.With("component", "audit"))
+	if err != nil {
+		_ = l.Close()
+		return fmt.Errorf("open the audit log: %w", err)
+	}
+	defer func() { _ = records.Close() }()
+
+	return daemon.New(daemon.Options{
+		Version: version.Get().Version,
+		Config:  cfg,
+		Allow:   policy.DefaultAllowlist(),
+		Source: func(ctx context.Context, keep func([]byte) bool, handle func(event.Event) bool) (source.Source, error) {
+			return deps.start(ctx, eslogger.Config{Keep: keep, Handle: handle, Logger: log})
+		},
+		Baits:        &daemon.ManifestFile{Path: deps.manifestPath, Owner: deps.owner},
+		Lookup:       deps.lookup,
+		Platform:     deps.platform,
+		Self:         self,
+		Notarization: deps.notarization,
+		Audit:        records,
+		Listener:     l,
+		Access:       deps.access,
+		Log:          log,
+	}).Run(ctx)
+}
+
+// ownIdentity recognises this process, and every other one running the same
+// build, such as `trapline baits remove`.
+func ownIdentity(p respond.Platform) (*policy.Self, error) {
+	me, err := p.Inspect(os.Getpid())
+	if err != nil {
+		return nil, fmt.Errorf("look up this process: %w", err)
+	}
+	self := policy.NewSelf(policy.Identity{SigningID: me.Process.SigningID, TeamID: me.Process.TeamID, CDHash: me.Process.CDHash})
+	self.Add(me.Process.PID, me.Process.PIDVersion)
+	return self, nil
+}
