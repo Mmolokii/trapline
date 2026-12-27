@@ -70,7 +70,10 @@ func TestE2EFreezeResumeKill(t *testing.T) {
 	c := Control{}
 	r := respond.New(c, policy.NewSelf(policy.Identity{}), slog.New(slog.DiscardHandler))
 	p, size := ticker(t)
-	running := func() bool { a := size(); time.Sleep(300 * time.Millisecond); return size() > a }
+	// A frozen process may still finish the write it was in the middle of
+	// (TestE2EFreezeLateWrites), so one byte doesn't count as running. In
+	// 300 ms a running ticker writes many.
+	running := func() bool { a := size(); time.Sleep(300 * time.Millisecond); return size() > a+1 }
 	suspended := func() bool {
 		l, err := c.Inspect(p.PID)
 		return err == nil && l.Suspended
@@ -112,6 +115,37 @@ func TestE2EFreezeResumeKill(t *testing.T) {
 	t.Logf("kill (while frozen)      done in %v; ps: %q", time.Since(start).Round(time.Millisecond), ps(t, p.PID))
 	if running() {
 		t.Fatal("still running after the kill")
+	}
+}
+
+// TestE2EFreezeLateWrites counts what a process still writes after it was
+// frozen. Suspending a process doesn't undo a system call it is already in,
+// so one write may land late. A second one would mean its code still ran.
+func TestE2EFreezeLateWrites(t *testing.T) {
+	if os.Geteuid() != 0 {
+		t.Fatal("needs root: use `make e2e-respond`")
+	}
+	const cycles = 100
+	r := respond.New(Control{}, policy.NewSelf(policy.Identity{}), slog.New(slog.DiscardHandler))
+	p, size := ticker(t)
+	late := map[int64]int{} // bytes written after the freeze: how often
+	for i := range cycles {
+		if o := r.Freeze(p); o.Status != respond.StatusDone || o.Method != respond.MethodSuspend {
+			t.Fatalf("cycle %d: freeze: %+v", i, o)
+		}
+		frozen := size()
+		time.Sleep(100 * time.Millisecond)
+		late[size()-frozen]++
+		if o := r.Resume(p); o.Status != respond.StatusDone {
+			t.Fatalf("cycle %d: resume: %+v", i, o)
+		}
+		waitUntil(t, "the ticker to go on", func() bool { return size() > frozen+3 })
+	}
+	t.Logf("bytes written after the freeze (count of %d freezes): %v", cycles, late)
+	for n, times := range late {
+		if n > 1 {
+			t.Errorf("%d bytes written after the freeze, in %d of %d freezes: want at most the one in progress", n, times, cycles)
+		}
 	}
 }
 
