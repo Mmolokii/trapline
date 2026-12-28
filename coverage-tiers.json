@@ -12,6 +12,11 @@
       "why": "decides whether a process is frozen or killed"
     },
     {
+      "pattern": "internal/learning/...",
+      "min": 90,
+      "why": "advises which programs to allow; a mistake here means malware gets allowed"
+    },
+    {
       "pattern": "internal/respond/...",
       "min": 90,
       "why": "freezes and kills processes as root"
