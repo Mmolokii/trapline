@@ -16,7 +16,10 @@ import (
 
 	"github.com/spf13/cobra"
 
+	"github.com/Mmolokii/trapline/internal/detect"
 	"github.com/Mmolokii/trapline/internal/measure"
+	"github.com/Mmolokii/trapline/internal/platform/darwin"
+	"github.com/Mmolokii/trapline/internal/respond"
 	"github.com/Mmolokii/trapline/internal/source"
 	"github.com/Mmolokii/trapline/internal/source/eslogger"
 	"github.com/Mmolokii/trapline/internal/version"
@@ -30,6 +33,8 @@ type measureDeps struct {
 	machine   func() measure.Machine
 	tempDir   func() string
 	spawnLoad func(ctx context.Context, rate int) (stop func(), err error)
+	control   respond.Platform
+	procs     detect.ProcessLookup
 }
 
 func liveMeasureDeps() measureDeps {
@@ -55,19 +60,29 @@ func liveMeasureDeps() measureDeps {
 			}
 			return func() { cancel(); _ = cmd.Wait() }, nil
 		},
+		control: darwin.Control{},
+		procs:   darwin.ProcessTable{},
 	}
 }
 
-// Report is everything `debug measure` measured, with what's needed to
-// repeat it.
+// RunInfo is what's needed to repeat a measurement.
+type RunInfo struct {
+	When     time.Time         `json:"when"`
+	Trapline string            `json:"trapline"`
+	Go       string            `json:"go"`
+	Machine  measure.Machine   `json:"machine"`
+	Params   map[string]string `json:"params"`
+}
+
+func (d measureDeps) runInfo(params map[string]string) RunInfo {
+	return RunInfo{When: time.Now().UTC(), Trapline: version.Get().String(), Go: runtime.Version(), Machine: d.machine(), Params: params}
+}
+
+// Report is everything `debug measure` measured.
 type Report struct {
-	When     time.Time             `json:"when"`
-	Trapline string                `json:"trapline"`
-	Go       string                `json:"go"`
-	Machine  measure.Machine       `json:"machine"`
-	Params   map[string]string     `json:"params"`
-	Rates    []measure.RateResult  `json:"rates"`
-	Latency  measure.LatencyResult `json:"latency"`
+	RunInfo
+	Rates   []measure.RateResult  `json:"rates"`
+	Latency measure.LatencyResult `json:"latency"`
 }
 
 type measureOptions struct {
@@ -121,26 +136,17 @@ func runMeasure(ctx context.Context, out, errOut io.Writer, deps measureDeps, o 
 	if o.duration <= 0 || o.opens <= 0 || o.interval <= 0 || o.loadRate < 0 {
 		return errors.New("--duration, --opens and --interval must be positive, --load-rate not negative")
 	}
-	rep := Report{
-		When:     time.Now().UTC(),
-		Trapline: version.Get().String(),
-		Go:       runtime.Version(),
-		Machine:  deps.machine(),
-		Params: map[string]string{
-			"duration":  o.duration.String(),
-			"opens":     strconv.Itoa(o.opens),
-			"interval":  o.interval.String(),
-			"load_rate": strconv.Itoa(o.loadRate),
-		},
+	rep := Report{RunInfo: deps.runInfo(map[string]string{
+		"duration":  o.duration.String(),
+		"opens":     strconv.Itoa(o.opens),
+		"interval":  o.interval.String(),
+		"load_rate": strconv.Itoa(o.loadRate),
+	})}
+	stop, err := deps.startLoad(ctx, errOut, o.loadRate)
+	if err != nil {
+		return err
 	}
-	if o.loadRate > 0 {
-		stop, err := deps.spawnLoad(ctx, o.loadRate)
-		if err != nil {
-			return fmt.Errorf("starting background load: %w", err)
-		}
-		defer stop()
-		fmt.Fprintf(errOut, "Background load: %d opens/s from a separate process.\n", o.loadRate)
-	}
+	defer stop()
 
 	for _, mode := range []string{"decode-all", "prefilter"} {
 		fmt.Fprintf(errOut, "Measuring event rate and CPU (%s) for %v…\n", mode, o.duration)
@@ -159,23 +165,46 @@ func runMeasure(ctx context.Context, out, errOut io.Writer, deps measureDeps, o 
 	rep.Latency = lat
 
 	printReport(out, rep)
-	if o.out != "" {
-		b, err := json.MarshalIndent(rep, "", "  ")
-		if err != nil {
-			return err
-		}
-		if err := os.WriteFile(o.out, append(b, '\n'), 0o644); err != nil { //nolint:gosec // a report the user asked for
-			return err
-		}
-		fmt.Fprintf(errOut, "Report written to %s\n", o.out)
+	return writeReport(errOut, o.out, rep)
+}
+
+// startLoad starts the background load, if any.
+func (d measureDeps) startLoad(ctx context.Context, errOut io.Writer, rate int) (stop func(), err error) {
+	if rate == 0 {
+		return func() {}, nil
 	}
+	stop, err = d.spawnLoad(ctx, rate)
+	if err != nil {
+		return nil, fmt.Errorf("starting background load: %w", err)
+	}
+	fmt.Fprintf(errOut, "Background load: %d opens/s from a separate process.\n", rate)
+	return stop, nil
+}
+
+// writeReport writes rep as JSON to path, if there is one.
+func writeReport(errOut io.Writer, path string, rep any) error {
+	if path == "" {
+		return nil
+	}
+	b, err := json.MarshalIndent(rep, "", "  ")
+	if err != nil {
+		return err
+	}
+	if err := os.WriteFile(path, append(b, '\n'), 0o644); err != nil { //nolint:gosec // a report the user asked for
+		return err
+	}
+	fmt.Fprintf(errOut, "Report written to %s\n", path)
 	return nil
 }
 
-func printReport(w io.Writer, r Report) {
+func printRunInfo(w io.Writer, r RunInfo) {
 	m := r.Machine
 	fmt.Fprintf(w, "Machine: %s, %s, %s cores, %s GB, macOS %s (%s); %s\n", m.Model, m.CPU, m.Cores, m.MemoryGB, m.MacOS, m.Build, m.SIP)
 	fmt.Fprintf(w, "Build:   %s, %s; background load %s opens/s\n\n", r.Trapline, r.Go, r.Params["load_rate"])
+}
+
+func printReport(w io.Writer, r Report) {
+	printRunInfo(w, r.RunInfo)
 	fmt.Fprintln(w, "Event rate and CPU")
 	for _, x := range r.Rates {
 		fmt.Fprintf(w, "  %-10s %7.0f lines/s  decoded %6.2f%%  trapline CPU %5.2f%% of a core (%4.0f ns/line)  eslogger CPU %5.2f%%",
@@ -187,8 +216,12 @@ func printReport(w io.Writer, r Report) {
 	}
 	l := r.Latency
 	fmt.Fprintf(w, "\nDelivery latency (kernel timestamp → decoded event), %d/%d opens seen\n", l.Seen, l.Opens)
+	printPercentiles(w, l.Percentiles)
+}
+
+func printPercentiles(w io.Writer, p measure.Percentiles) {
 	fmt.Fprintf(w, "  min %v  p50 %v  p90 %v  p95 %v  p99 %v  max %v\n",
-		ms(l.Min), ms(l.P50), ms(l.P90), ms(l.P95), ms(l.P99), ms(l.Max))
+		ms(p.Min), ms(p.P50), ms(p.P90), ms(p.P95), ms(p.P99), ms(p.Max))
 }
 
 func pct(part, whole int64) float64 {
