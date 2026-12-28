@@ -152,10 +152,10 @@ M2's definition of done is met: five categories planted on a real Mac, remove le
   - **Watched until it's let go or gone**, also when a freeze or resume fails.
   - **Against the sender**: category `tamper`, tied to the first incident, then the normal policy and freeze. One incident per sender and frozen process within the dedupe window
   - **Review before the PR** found six problems, among them that one failed freeze ended the watch and that attempts during a freeze were missed. All fixed, with tests. 34 deliberate bugs caught
-- **#29** (not finished): `trapline debug measure-freeze` measures from the kernel's timestamp on an open to the process being confirmed frozen, through the real pipeline.
-  - **Measured** on the author's Mac ([performance.md](docs/performance.md#freeze-latency-m4-29)): median 82.9 ms at 3,121 eslogger lines/s and 8.8 ms at 9,582, with a tail of 1–4 s. Every frozen process had already read the file.
+- **#29**: `trapline debug measure-freeze` measures from the kernel's timestamp on an open to the process being confirmed frozen, through the real pipeline.
+  - **Measured** on the author's Mac ([performance.md](docs/performance.md#freeze-latency-m4-29)): on a quiet Mac, median 199.0 ms and at most 258.1 ms over 1,000 trials. Busier, the median falls (8.8 ms at 9,582 eslogger lines/s) and a tail of 1–4 s appears. Every frozen process had already read the file.
   - **Found:** in the busiest run 32 of 1,000 opens had no event within 5 s, and nothing reported it (#109).
-  - **Missing:** 1,000 trials on a quiet Mac. Other software was busy during the run meant to be idle
+  - **Took three tries** to find the Mac quiet: other software was busy in the first run, and System Settings was scanning the disk in the second. The line rate in the report gave both away
 
 ## M3 status
 

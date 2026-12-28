@@ -21,7 +21,7 @@ When a process does:
 
 1. **Detect.** Apple's Endpoint Security subsystem reports the file operation, with the process's identity.
 2. **Identify.** Trapline records the PID, executable, code signature, team ID, parent and process ancestry, and exactly what was done to which decoy.
-3. **Freeze.** The process is suspended. It's alive, so you can inspect it, but it can't read anything else or send anything. It has usually read the decoy by then. How fast, and how often it's too late: [measured freeze latency](docs/performance.md#freeze-latency-m4-29).
+3. **Freeze.** The process is suspended. It's alive, so you can inspect it, but it can't read anything else or send anything. It has usually read the decoy by then. On a quiet Mac, half of 1,000 test processes were frozen within 200 ms of opening the file and all within 260 ms; a busy Mac is often faster but can take seconds or miss one: [measured freeze latency](docs/performance.md#freeze-latency-m4-29).
 4. **Tell you.** A desktop alert with the full forensic record and three choices: resume, kill, or always allow.
 5. **Log.** Every detection and action goes to an append-only audit log you can query with `jq`.
 

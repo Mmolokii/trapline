@@ -55,7 +55,7 @@ From the kernel's timestamp on an open to the decoded event arriving in Trapline
 
 ## Freeze latency (M4, #29)
 
-> **Incomplete.** A run of 1,000 on a quiet Mac is still missing. The run meant to be idle wasn't: other software on the Mac was busy, as its line rate shows.
+**On a quiet Mac, half the processes were frozen within 200 ms of the open and all 1,000 within 260 ms.** On a busy one it's often faster, but the slowest took seconds, and in the busiest run 32 of 1,000 weren't frozen at all.
 
 ### Method
 
@@ -72,7 +72,7 @@ From the kernel's timestamp on an open to the decoded event arriving in Trapline
 - **Load.** `--load-rate 2000` adds the same separate process as above. The report includes eslogger's line rate during the run, which shows whether the load was really there.
 - **Not covered:**
   - Learning mode's [notarization check](#notarization-check-m4-100), which runs before the freeze for some programs.
-  - The daemon (M5), which isn't built yet.
+  - The daemon, which runs the same stages with a queue between detecting and freezing.
   - Freezing the offender's ancestors, which happens after the offender itself is frozen.
   - Processes that are busy, or that exit straight after reading. The test process waits after its read.
 
@@ -86,19 +86,21 @@ sudo ./bin/trapline debug measure-freeze --trials 1000 --load-rate 2000 --out fr
 
 ### Results
 
-Mac16,12 (Apple M4, 10 cores, 16 GB), macOS 27.2.1 (26B131), SIP enabled, on 2026-12-26. Every freeze was done by `pid_suspend`; none failed, and no process exited first.
+Mac16,12 (Apple M4, 10 cores, 16 GB), macOS 27.2.1 (26B131), SIP enabled, on 2026-12-26 and 2026-12-28. Every freeze was done by `pid_suspend`; none failed, and no process exited first.
 
 | Run | eslogger lines/s | Frozen | min | p50 | p90 | p95 | p99 | max |
 |---|---|---|---|---|---|---|---|---|
+| **Quiet Mac** | 241 | 1,000 of 1,000 | 2.8 ms | **199.0 ms** | 254.2 ms | 254.4 ms | 254.8 ms | 258.1 ms |
 | Quiet Mac, trial run | 155 | 20 of 20 | 10.5 ms | **171.6 ms** | 253.9 ms | 254.2 ms | 254.2 ms | 254.2 ms |
 | No added load, but other software busy | 3,121 | 1,000 of 1,000 | 2.3 ms | **82.9 ms** | 254.2 ms | 254.6 ms | 983.7 ms | 1,761.6 ms |
+| No added load, but macOS scanning the disk for System Settings' Storage page | 5,773 | 1,000 of 1,000 | 2.4 ms | **55.0 ms** | 242.4 ms | 254.1 ms | 774.7 ms | 1,008.1 ms |
 | 2,000 added opens/s, and other software busy | 9,582 | **968 of 1,000** | 1.3 ms | **8.8 ms** | 22.4 ms | 200.6 ms | 1,900.3 ms | 4,109.0 ms |
 
-- **Every frozen process had already read the file** (1,988 of 1,988). A freeze limits what a process does next; it doesn't stop it from reading the decoy.
-- **eslogger's delay is most of it.** The 254 ms that p90 shows in the first two runs is its 250 ms buffer timer ([Delivery latency](#delivery-latency)).
+- **Every frozen process had already read the file** (3,988 of 3,988). A freeze limits what a process does next; it doesn't stop it from reading the decoy.
+- **eslogger's delay is most of it.** On a quiet Mac 409 of 1,000 freezes took between 250 and 260 ms, which is its 250 ms buffer timer plus a few milliseconds ([Delivery latency](#delivery-latency)).
 - **32 of 1,000 processes weren't frozen in the busiest run**, because their event didn't arrive within 5 s. The run can't say whether those events came later or never. The tool has since learned to tell (`late_ns`). Tracked in #109.
-- **The slow tail** (p99 of 1–2 s) appeared in both busy runs. Falling behind with a backlog would explain it, but that isn't proven.
-- **Not a controlled comparison.** The other software (parallel builds and tests of another project) changed during the runs, so the difference between the rows isn't due to `--load-rate` alone.
+- **The slow tail** (p99 of 0.8–1.9 s) appeared in all three busy runs and not on the quiet Mac, where nothing took longer than 259 ms. In the run during the disk scan, the 39 freezes over 260 ms came in three bursts. Falling behind with a backlog would explain that, but it isn't proven.
+- **Not a controlled comparison.** The other software (parallel builds and tests of another project) changed during the runs of 2026-12-26, so the difference between the rows isn't due to `--load-rate` alone.
 
 ## Prefilter (M1, #8)
 

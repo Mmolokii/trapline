@@ -187,6 +187,26 @@ func TestFreezeMeasuresKernelToConfirmed(t *testing.T) {
 }
 
 // An event that comes after its trial gave up was late, not lost.
+// The order shows whether slow freezes came together.
+func TestFreezeKeepsLatenciesInTrialOrder(t *testing.T) {
+	g := newFreezeRig(t, 3)
+	extra := []time.Duration{2 * time.Minute, 0, time.Minute}
+	g.event = func(i int, e *event.Event) bool {
+		e.Time = e.Time.Add(-extra[i])
+		return true
+	}
+	r, err := g.run(t.Context())
+	if err != nil || len(r.Latencies) != 3 {
+		t.Fatalf("r = %+v, %v", r, err)
+	}
+	for i, d := range r.Latencies {
+		if d < extra[i] || d > extra[i]+30*time.Second {
+			t.Errorf("latency %d = %v, want about %v", i+1, d, extra[i])
+		}
+	}
+	g.checkClean()
+}
+
 func TestFreezeTellsLateFromLost(t *testing.T) {
 	g := newFreezeRig(t, 5)
 	g.cfg.Timeout = 300 * time.Millisecond
