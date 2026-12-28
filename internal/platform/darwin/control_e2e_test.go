@@ -70,7 +70,10 @@ func TestE2EFreezeResumeKill(t *testing.T) {
 	c := Control{}
 	r := respond.New(c, policy.NewSelf(policy.Identity{}), slog.New(slog.DiscardHandler))
 	p, size := ticker(t)
-	running := func() bool { a := size(); time.Sleep(300 * time.Millisecond); return size() > a }
+	// A frozen process may still finish the write it was in the middle of
+	// (TestE2EFreezeMidWrite), so one byte doesn't count as running. In
+	// 300 ms a running ticker writes many.
+	running := func() bool { a := size(); time.Sleep(300 * time.Millisecond); return size() > a+1 }
 	suspended := func() bool {
 		l, err := c.Inspect(p.PID)
 		return err == nil && l.Suspended
@@ -113,6 +116,97 @@ func TestE2EFreezeResumeKill(t *testing.T) {
 	if running() {
 		t.Fatal("still running after the kill")
 	}
+}
+
+// TestE2EFreezeLateWrites counts what a process still writes after it was
+// frozen. Suspending a process doesn't undo a system call it is already in,
+// so one write may land late. A second one would mean its code still ran.
+func TestE2EFreezeLateWrites(t *testing.T) {
+	if os.Geteuid() != 0 {
+		t.Fatal("needs root: use `make e2e-respond`")
+	}
+	const cycles = 100
+	r := respond.New(Control{}, policy.NewSelf(policy.Identity{}), slog.New(slog.DiscardHandler))
+	p, size := ticker(t)
+	late := map[int64]int{} // bytes written after the freeze: how often
+	for i := range cycles {
+		if o := r.Freeze(p); o.Status != respond.StatusDone || o.Method != respond.MethodSuspend {
+			t.Fatalf("cycle %d: freeze: %+v", i, o)
+		}
+		frozen := size()
+		time.Sleep(100 * time.Millisecond)
+		late[size()-frozen]++
+		if o := r.Resume(p); o.Status != respond.StatusDone {
+			t.Fatalf("cycle %d: resume: %+v", i, o)
+		}
+		waitUntil(t, "the ticker to go on", func() bool { return size() > frozen+3 })
+	}
+	t.Logf("bytes written after the freeze (count of %d freezes): %v", cycles, late)
+	for n, times := range late {
+		if n > 1 {
+			t.Errorf("%d bytes written after the freeze, in %d of %d freezes: want at most the one in progress", n, times, cycles)
+		}
+	}
+}
+
+// TestE2EFreezeMidWrite freezes a process that is nearly always in the middle
+// of a large write. That write may still finish, but no other may start.
+func TestE2EFreezeMidWrite(t *testing.T) {
+	if os.Geteuid() != 0 {
+		t.Fatal("needs root: use `make e2e-respond`")
+	}
+	const (
+		freezes = 20
+		block   = 32 << 20
+	)
+	c := Control{}
+	r := respond.New(c, policy.NewSelf(policy.Identity{}), slog.New(slog.DiscardHandler))
+	out := filepath.Join(t.TempDir(), "blocks")
+	size := func() int64 {
+		fi, err := os.Stat(out)
+		if err != nil {
+			return 0
+		}
+		return fi.Size()
+	}
+	late := map[int64]int{} // blocks written after the freeze: how often
+	for i := range freezes {
+		cmd := exec.CommandContext(t.Context(), "/bin/dd", "if=/dev/zero", "of="+out, "bs=32m", "count=60")
+		if err := cmd.Start(); err != nil {
+			t.Fatal(err)
+		}
+		t.Cleanup(func() {
+			if cmd.ProcessState == nil { // not waited for, so the PID is still its own
+				_ = unix.Kill(cmd.Process.Pid, unix.SIGKILL)
+				_ = c.Unsuspend(cmd.Process.Pid)
+				_ = cmd.Wait()
+			}
+		})
+		waitUntil(t, "dd to write", func() bool { return size() >= block })
+		l, err := c.Inspect(cmd.Process.Pid)
+		if err != nil {
+			t.Fatal(err)
+		}
+		time.Sleep(time.Duration(i) * time.Millisecond) // a different moment each time
+		if o := r.Freeze(l.Process); o.Status != respond.StatusDone || o.Method != respond.MethodSuspend {
+			t.Fatalf("freeze %d: %+v", i, o)
+		}
+		frozen := size()
+		time.Sleep(500 * time.Millisecond)
+		n := (size() - frozen + block - 1) / block
+		late[n]++
+		if n > 1 {
+			t.Errorf("freeze %d: %d blocks written after it, want at most the one in progress", i, n)
+		}
+		if o := r.Kill(l.Process); o.Status != respond.StatusDone {
+			t.Fatalf("kill %d: %+v", i, o)
+		}
+		_ = cmd.Wait()
+		if err := os.Remove(out); err != nil {
+			t.Fatal(err)
+		}
+	}
+	t.Logf("blocks written after the freeze (count of %d freezes): %v", freezes, late)
 }
 
 // TestE2EKillSignalAlone records whether SIGKILL ends a pid_suspended
