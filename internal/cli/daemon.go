@@ -6,6 +6,8 @@ import (
 	"io"
 	"log/slog"
 	"os"
+	"os/user"
+	"strconv"
 
 	"github.com/spf13/cobra"
 
@@ -16,6 +18,7 @@ import (
 	"github.com/Mmolokii/trapline/internal/detect"
 	"github.com/Mmolokii/trapline/internal/event"
 	"github.com/Mmolokii/trapline/internal/ipc"
+	"github.com/Mmolokii/trapline/internal/notify"
 	"github.com/Mmolokii/trapline/internal/platform/darwin"
 	"github.com/Mmolokii/trapline/internal/policy"
 	"github.com/Mmolokii/trapline/internal/respond"
@@ -85,7 +88,7 @@ func runDaemon(ctx context.Context, logTo io.Writer, deps daemonDeps) error {
 		return err
 	}
 	log.Info("configuration loaded", "from", from, "mode", cfg.Mode, "freeze_scope", cfg.FreezeScope)
-	self, err := ownIdentity(deps.platform)
+	self, err := ownIdentity(deps.platform, log)
 	if err != nil {
 		return err
 	}
@@ -106,6 +109,9 @@ func runDaemon(ctx context.Context, logTo io.Writer, deps daemonDeps) error {
 		log.Error("couldn't read which processes are frozen", "err", err)
 	}
 
+	alerts := notify.New(cfg.Sinks, userNames, log)
+	defer alerts.Close()
+
 	return daemon.New(daemon.Options{
 		Version: version.Get().Version,
 		Config:  cfg,
@@ -119,6 +125,7 @@ func runDaemon(ctx context.Context, logTo io.Writer, deps daemonDeps) error {
 		Self:         self,
 		Notarization: deps.notarization,
 		Audit:        records,
+		Notify:       alerts,
 		Frozen:       frozen,
 		Listener:     l,
 		Access:       deps.access,
@@ -126,12 +133,27 @@ func runDaemon(ctx context.Context, logTo io.Writer, deps daemonDeps) error {
 	}).Run(ctx)
 }
 
+// userNames is what to keep out of alerts that leave this Mac.
+func userNames(uid uint32) (names []string, home string) {
+	u, err := user.LookupId(strconv.FormatUint(uint64(uid), 10))
+	if err != nil {
+		return nil, ""
+	}
+	return []string{u.Username, u.Name}, u.HomeDir
+}
+
 // ownIdentity recognises this process, and every other one running the same
 // build, such as `trapline baits remove`.
-func ownIdentity(p respond.Platform) (*policy.Self, error) {
+//
+// A build without the hardened runtime knows only itself: others could load
+// code into the rest.
+func ownIdentity(p respond.Platform, log *slog.Logger) (*policy.Self, error) {
 	me, err := p.Inspect(os.Getpid())
 	if err != nil {
 		return nil, fmt.Errorf("look up this process: %w", err)
+	}
+	if !me.Process.Hardened {
+		log.Warn("this build isn't hardened, so other trapline commands that open decoys raise alerts; build it with make build")
 	}
 	self := policy.NewSelf(policy.Identity{SigningID: me.Process.SigningID, TeamID: me.Process.TeamID, CDHash: me.Process.CDHash})
 	self.Add(me.Process.PID, me.Process.PIDVersion)

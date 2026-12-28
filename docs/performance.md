@@ -176,6 +176,27 @@ What this shows:
 
 APFS is usually case-insensitive. On both runners, a file created as `Mixed-Case.dat` and opened as `mixed-case.dat` was reported with the on-disk spelling `Mixed-Case.dat` (fixtures from run 46276157499). That was a warm lookup (the file had just been created); whether a cold lookup through a different spelling reports the same isn't proven. Folding costs about 1%, so the prefilter folds ASCII case by default rather than rely on it.
 
+## Who touches the decoys in a day (M3, #89)
+
+- **Machine:** the author's Mac16,12, Apple M4, macOS 27.2.1, in ordinary use, with Terminal.app holding Full Disk Access. From 2026-12-26 19:48 to 2026-12-27 19:48 UTC: awake for 19.7 of the 24 hours.
+- **Method:** `scripts/measure-bait-touches.sh` plants all five categories (12 files), waits until a test read has been captured, then records every event on those files with `trapline debug events`. The raw capture is deleted after it is summed up.
+
+| Decoy | Files | Touched by | Opens |
+|---|---|---|---|
+| Opera profile | `Local State`, `Web Data` | a Chromium-family browser (signed by its developer's team and notarized) | 1 each, for reading, within 1 ms, at 08:18 UTC |
+| Opera profile | `Login Data`, `Cookies` | nobody | 0 |
+| Exodus, Electrum, AWS, SSH and `.env` | all 8 | nobody | 0 |
+
+- **The default allowlist** matched nothing in this window. Spotlight opens new decoys within about 2 s of planting (#80), before the window starts, and didn't come back to them.
+- **What would have alerted:** that browser, once. In learning mode Trapline alerts on it and leaves it running, because it is notarized. In enforcing mode it would have **frozen the browser**.
+- **Not known:** why it read them. It opened neither the saved logins nor the cookies. Browsers look for other browsers' profiles to offer an import, which fits, but wasn't confirmed.
+- **No change to the default allowlist.** Reading another browser's profile is what a stealer does, so it isn't something to allow for everyone.
+- **Limits:** one Mac, one day, and one browser decoy of the five that Trapline picks from. No Time Machine or other backup run was confirmed in the window, and other people's apps will differ.
+
+```bash
+scripts/measure-bait-touches.sh 24
+```
+
 ## Notarization check (M4, #100)
 
 In learning mode, a team-signed program that touches a bait is checked for notarization before Trapline decides between alerting and freezing. The program keeps running meanwhile. Measured 2026-12-26 on the machine above (Mac16,12, Apple M4, macOS 27.2.1, 26B131), Go 1.27.5, with the usual desktop apps open.

@@ -63,6 +63,21 @@ func TestInspectThisAdHocBinary(t *testing.T) {
 	}
 }
 
+// TestInspectHardened: the flag that decides who may pass for Trapline.
+// Apple's programs are hardened, a test binary isn't.
+func TestInspectHardened(t *testing.T) {
+	c := exec.CommandContext(t.Context(), "/bin/sleep", "60")
+	if err := c.Start(); err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() { _ = c.Process.Kill(); _ = c.Wait() })
+	for pid, want := range map[int]bool{c.Process.Pid: true, os.Getpid(): false} {
+		if l, err := (Control{}).Inspect(pid); err != nil || l.Process.Hardened != want {
+			t.Errorf("%+v, %v; want hardened %v", l.Process, err, want)
+		}
+	}
+}
+
 func TestInspectExitedProcess(t *testing.T) {
 	cmd := exec.CommandContext(t.Context(), "/usr/bin/true")
 	if err := cmd.Start(); err != nil {

@@ -12,6 +12,11 @@
       "why": "decides whether a process is frozen or killed"
     },
     {
+      "pattern": "internal/learning/...",
+      "min": 90,
+      "why": "advises which programs to allow; a mistake here means malware gets allowed"
+    },
+    {
       "pattern": "internal/respond/...",
       "min": 90,
       "why": "freezes and kills processes as root"
@@ -35,6 +40,11 @@
       "pattern": "internal/ipc/...",
       "min": 90,
       "why": "decides which user may tell the root daemon what to do (ADR 0004)"
+    },
+    {
+      "pattern": "internal/notify/...",
+      "min": 90,
+      "why": "sends data off this Mac: redaction and keeping secrets out of the logs live here"
     }
   ],
   "exempt": {

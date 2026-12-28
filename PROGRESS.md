@@ -15,7 +15,7 @@ _Last updated: 2026-12-26_ · **Build mode** (no learner tasks)
 | M4 · Response | 🟡 In progress |
 | M5 · Daemon, IPC and CLI | 🟡 In progress |
 | M5.5 · Dogfood week | ⚪ Not started |
-| M6 · Alerts and UX | ⚪ Not started |
+| M6 · Alerts and UX | 🟡 In progress |
 | M7 · Packaging and release | ⚪ Not started |
 | M8 · Hardening and v1.0 | ⚪ Not started |
 
@@ -180,6 +180,14 @@ M2's definition of done is met: five categories planted on a real Mac, remove le
   - **Planting.** No alerts. Spotlight opened every new bait (14 opens, allowed) and Trapline's 24 opens were recognised as its own by cdhash.
   - **Found on the way.** Go's linker signs ad-hoc builds with the identifier `a.out`, so only the cdhash identifies a dev build. `codesign -dv` doesn't print the cdhash; `-dvvv` does. `cp -c` reads before cloning, so dedupe makes one incident.
   - **Not covered.** A Finder spacebar preview, which renders in `QuickLookUIService`, isn't recorded. The 24-hour measurement of who touches the bait folders moved to #89
+- **#89**: 24 hours of ordinary use on the author's Mac. One program touched a decoy: a Chromium-family browser read two files of the Opera profile, once. Enforcing mode would have frozen it ([results](docs/performance.md#who-touches-the-decoys-in-a-day-m3-89))
+
+## M6 status
+
+**Done**
+- **#43**: alerts can also go to ntfy, Discord or any JSON webhook (`internal/notify`), with user names removed. Tested against local TLS servers, not yet against the real services
+- **#141** (part of #42): `trapline learning report` lists the programs that touched decoys, by code signature, with advice on each. Not yet run on a real week of learning mode. Allowing from the report waits for #33
+- **#39**: [ADR 0008](docs/adr/0008-alert-ui-osascript-first-then-a-swift-helper.md): alerts through osascript first, then a small Swift helper app that only draws
 
 ## M5 status
 
