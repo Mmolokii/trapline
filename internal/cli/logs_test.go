@@ -35,7 +35,7 @@ func logsFixture(t *testing.T) audit.Files {
 	}
 	env := detect.Incident{
 		ID: "bbbbbbbb22222222", Time: logsNow.Add(-10 * time.Minute), Category: "env", Decoy: "dotenv", Bait: "/Users/test/copy", Origin: "/Users/test/.env", Kind: "read",
-		Process: event.Process{PID: 420, Executable: "/Applications/Ed.app/4242", SigningID: "com.example.Ed", TeamID: "EXAMPLE123"},
+		Process: event.Process{PID: 420, Executable: "/Applications/Ed.app/4242", SigningID: "com.example.Ed", TeamID: "EXAMPLE123", CDHash: "1111111111111111111111111111111111111111", SignatureValid: true},
 	}
 	for _, r := range []audit.Record{
 		audit.NewDetection(wallet, policy.Decision{Action: policy.ActionFreeze, Reason: "unsigned"}),
