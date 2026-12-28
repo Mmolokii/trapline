@@ -273,15 +273,23 @@ func (l *Log) syncDir() error {
 	return l.sync(d)
 }
 
-// encode returns r as one line. Characters that don't print are escaped: an
-// attacker chooses their own file names, and must not be able to send
-// commands to the terminal the log is shown in.
 func encode(r Record) ([]byte, error) {
+	b, err := EncodeLine(r)
+	if err != nil {
+		return nil, fmt.Errorf("encoding an audit record: %w", err)
+	}
+	return b, nil
+}
+
+// EncodeLine returns v as one line of JSON. Characters that don't print are
+// escaped: an attacker chooses their own file names, and must not be able to
+// send commands to the terminal the line is shown in.
+func EncodeLine(v any) ([]byte, error) {
 	var buf bytes.Buffer
 	enc := json.NewEncoder(&buf)
 	enc.SetEscapeHTML(false)
-	if err := enc.Encode(r); err != nil {
-		return nil, fmt.Errorf("encoding an audit record: %w", err)
+	if err := enc.Encode(v); err != nil {
+		return nil, err
 	}
 	line := bytes.TrimSuffix(buf.Bytes(), []byte{'\n'})
 	out := make([]byte, 0, len(line)+1)
