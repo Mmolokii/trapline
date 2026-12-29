@@ -201,7 +201,7 @@ func TestDebugLoadRunsUntilCancelled(t *testing.T) {
 
 func TestLiveMeasureDepsAreWired(t *testing.T) {
 	d := liveMeasureDeps()
-	if d.euid == nil || d.start == nil || d.clock == nil || d.machine == nil || d.tempDir == nil || d.spawnLoad == nil {
+	if d.euid == nil || d.start == nil || d.clock == nil || d.machine == nil || d.tempDir == nil || d.spawnLoad == nil || d.control == nil || d.procs == nil {
 		t.Fatalf("live deps = %+v", d)
 	}
 	if _, err := d.start(context.Background(), eslogger.Config{Path: "relative"}); !errors.Is(err, eslogger.ErrRelativePath) {

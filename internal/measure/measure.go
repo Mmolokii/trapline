@@ -14,7 +14,7 @@ import (
 	"math/rand/v2"
 	"os"
 	"path/filepath"
-	"sort"
+	"slices"
 	"sync"
 	"sync/atomic"
 	"time"
@@ -145,13 +145,43 @@ func Rate(ctx context.Context, start Starter, clock CPUClock, mode string, d tim
 	if r.Lines > 0 {
 		r.SelfPerLine = float64(r.SelfCPU.Nanoseconds()) / float64(r.Lines)
 	}
-	if h := src.Health(); h.Dropped > 0 || h.State != source.StateHealthy {
-		r.Interference = fmt.Sprintf("source health during run: %s %s, %d dropped", h.State, h.Reason, h.Dropped)
+	if note := healthNote(src.Health()); note != "" {
+		r.Interference = note
 	}
 	cancel()
 	_ = src.Close()
 	<-drained
 	return r, nil
+}
+
+// healthNote says what was wrong with the source at the end of a run, or "".
+func healthNote(h source.Health) string {
+	if h.Dropped == 0 && h.State == source.StateHealthy {
+		return ""
+	}
+	return fmt.Sprintf("source health during run: %s %s, %d dropped", h.State, h.Reason, h.Dropped)
+}
+
+// Percentiles summarises a set of durations.
+type Percentiles struct {
+	Min time.Duration `json:"min_ns"`
+	P50 time.Duration `json:"p50_ns"`
+	P90 time.Duration `json:"p90_ns"`
+	P95 time.Duration `json:"p95_ns"`
+	P99 time.Duration `json:"p99_ns"`
+	Max time.Duration `json:"max_ns"`
+}
+
+// summarize sorts d and returns its percentiles, all zero if it's empty.
+func summarize(d []time.Duration) Percentiles {
+	if len(d) == 0 {
+		return Percentiles{}
+	}
+	slices.Sort(d)
+	return Percentiles{
+		Min: d[0], P50: percentile(d, 50), P90: percentile(d, 90),
+		P95: percentile(d, 95), P99: percentile(d, 99), Max: d[len(d)-1],
+	}
 }
 
 // LatencyResult is the open-to-delivery measurement.
@@ -160,12 +190,7 @@ type LatencyResult struct {
 	Seen     int           `json:"seen"`
 	Missed   int           `json:"missed"`
 	Interval time.Duration `json:"interval_ns"` // mean gap between opens (jittered ±50%)
-	Min      time.Duration `json:"min_ns"`
-	P50      time.Duration `json:"p50_ns"`
-	P90      time.Duration `json:"p90_ns"`
-	P95      time.Duration `json:"p95_ns"`
-	P99      time.Duration `json:"p99_ns"`
-	Max      time.Duration `json:"max_ns"`
+	Percentiles
 }
 
 // ErrNotProtecting means the source failed before it delivered anything.
@@ -177,15 +202,11 @@ var ErrNotProtecting = errors.New("event source isn't delivering events")
 // decoded event arriving here. An open not seen within timeout counts as
 // missed.
 func Latency(ctx context.Context, start Starter, dir string, n int, interval, timeout time.Duration, rng *rand.Rand) (LatencyResult, error) {
-	probe := filepath.Join(dir, fmt.Sprintf("trapline-latency-%d.dat", time.Now().UnixNano()))
-	if err := os.WriteFile(probe, []byte("probe\n"), 0o600); err != nil {
+	probe, err := writeProbe(filepath.Join(dir, fmt.Sprintf("trapline-latency-%d.dat", time.Now().UnixNano())))
+	if err != nil {
 		return LatencyResult{}, err
 	}
 	defer os.Remove(probe)
-	if real, err := filepath.EvalSymlinks(probe); err == nil {
-		probe = real
-	}
-	probe = event.CanonicalPath(probe)
 
 	ctx, cancel := context.WithCancel(ctx)
 	defer cancel()
@@ -219,21 +240,33 @@ func Latency(ctx context.Context, start Starter, dir string, n int, interval, ti
 		}
 		// Jitter the gap by ±50% so opens sample every phase of eslogger's
 		// delivery batches.
-		gap := time.Duration(float64(interval) * (0.5 + rng.Float64()))
 		select {
-		case <-time.After(gap):
+		case <-time.After(jitter(interval, rng)):
 		case <-ctx.Done():
 			return res, ctx.Err()
 		}
 	}
 	res.Seen = len(delays)
-	if len(delays) > 0 {
-		sort.Slice(delays, func(i, j int) bool { return delays[i] < delays[j] })
-		res.Min, res.Max = delays[0], delays[len(delays)-1]
-		res.P50, res.P90 = percentile(delays, 50), percentile(delays, 90)
-		res.P95, res.P99 = percentile(delays, 95), percentile(delays, 99)
-	}
+	res.Percentiles = summarize(delays)
 	return res, nil
+}
+
+// jitter returns d changed by up to ±50%.
+func jitter(d time.Duration, rng *rand.Rand) time.Duration {
+	return time.Duration(float64(d) * (0.5 + rng.Float64()))
+}
+
+const probeContent = "probe\n"
+
+// writeProbe creates a probe file and returns its path as events report it.
+func writeProbe(path string) (string, error) {
+	if err := os.WriteFile(path, []byte(probeContent), 0o600); err != nil {
+		return "", err
+	}
+	if real, err := filepath.EvalSymlinks(path); err == nil {
+		path = real
+	}
+	return event.CanonicalPath(path), nil
 }
 
 // openProbe opens and closes the probe file. Tests replace it to see each
