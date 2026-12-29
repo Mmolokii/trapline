@@ -95,6 +95,7 @@ func newDebugCommand(deps debugDeps) *cobra.Command {
 	}
 	cmd.AddCommand(newDebugEventsCommand(deps))
 	cmd.AddCommand(newDebugMeasureCommand(liveMeasureDeps()))
+	cmd.AddCommand(newDebugMeasureFreezeCommand(liveMeasureDeps()))
 	cmd.AddCommand(newDebugLoadCommand())
 	cmd.AddCommand(newDebugAppsCommand(liveAppsDeps()))
 	return cmd

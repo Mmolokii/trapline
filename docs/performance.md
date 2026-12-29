@@ -50,8 +50,57 @@ From the kernel's timestamp on an open to the decoded event arriving in Trapline
 **On an idle Mac almost every event waits about 252 ms; under load, about 7 ms.** That fits eslogger flushing its output 250 ms after the first unflushed write, or sooner when its buffer fills: when traffic is light, each event waits the full timer; when it's heavy, the buffer fills in milliseconds. The #3 spike saw the same ceiling (max 252 ms). Consequences:
 
 - Detection is *slowest* on a quiet machine. A stealer that touches many files generates the traffic that speeds its own detection.
-- Every freeze happens at least this long after the open, before Trapline does anything itself. Measured open-to-frozen time comes in M4 (#29); until then the README claims no freeze latency.
+- Every freeze happens at least this long after the open, before Trapline does anything itself. For the whole time from open to frozen, see [Freeze latency](#freeze-latency-m4-29).
 - Running eslogger under a pty didn't help in the spike (ADR 0010). Ideas for shortening the idle delay without the native client are tracked in #65.
+
+## Freeze latency (M4, #29)
+
+**On a quiet Mac, half the processes were frozen within 200 ms of the open and all 1,000 within 260 ms.** On a busy one it's often faster, but the slowest took seconds, and in the busiest run 32 of 1,000 weren't frozen at all.
+
+### Method
+
+`trapline debug measure-freeze` measures from the kernel's timestamp on an open to the moment the process that made it is confirmed frozen. It runs its trials (1,000 by default) one after another. In each one:
+
+1. The tool starts a shell process, which waits. It records the process's PID and pidversion, then pauses for 300 ms on average (jittered ±50%).
+2. The process opens and reads a probe file in a temporary directory the tool made. The file isn't a decoy and isn't in a decoy's location. The process then reports what it read and waits.
+3. The event takes the path a detection takes: eslogger, the prefilter, the decoder, the matcher, the enricher (with its parent-process lookups), the policy in enforcing mode, and the responder, which freezes the process and confirms that it stopped. The latency is the responder's confirmation time minus the event's kernel time.
+4. The tool kills the process and waits for it to go.
+
+- **Every trial is reported.** The report counts the processes frozen (by `pid_suspend` or by `SIGSTOP`), those that exited before the freeze, those whose event didn't arrive within 5 s, and failures with their reasons. The percentiles cover the frozen ones only, so read them together with those counts.
+- **Reading before the freeze.** The report counts how many processes had already reported the file's content when they were frozen. Endpoint Security's NOTIFY events can't hold an open back, so a freeze comes after the open. A process that had read the content but not yet reported it isn't counted, so the true number can be higher.
+- **Why the pause.** eslogger delivers in batches (see [Delivery latency](#delivery-latency)). Starting, freezing and killing a process causes events too, and an open right after them could go out with their batch and look faster than it is. The pause makes a run long: the pauses alone add up to five minutes for 1,000 trials.
+- **Load.** `--load-rate 2000` adds the same separate process as above. The report includes eslogger's line rate during the run, which shows whether the load was really there.
+- **Not covered:**
+  - Learning mode's [notarization check](#notarization-check-m4-100), which runs before the freeze for some programs.
+  - The daemon, which runs the same stages with a queue between detecting and freezing.
+  - Freezing the offender's ancestors, which happens after the offender itself is frozen.
+  - Processes that are busy, or that exit straight after reading. The test process waits after its read.
+
+```bash
+sudo ./bin/trapline debug measure-freeze --trials 1000 --out freeze-idle.json
+```
+
+```bash
+sudo ./bin/trapline debug measure-freeze --trials 1000 --load-rate 2000 --out freeze-busy.json
+```
+
+### Results
+
+Mac16,12 (Apple M4, 10 cores, 16 GB), macOS 27.2.1 (26B131), SIP enabled, on 2026-12-26 and 2026-12-28. Every freeze was done by `pid_suspend`; none failed, and no process exited first.
+
+| Run | eslogger lines/s | Frozen | min | p50 | p90 | p95 | p99 | max |
+|---|---|---|---|---|---|---|---|---|
+| **Quiet Mac** | 241 | 1,000 of 1,000 | 2.8 ms | **199.0 ms** | 254.2 ms | 254.4 ms | 254.8 ms | 258.1 ms |
+| Quiet Mac, trial run | 155 | 20 of 20 | 10.5 ms | **171.6 ms** | 253.9 ms | 254.2 ms | 254.2 ms | 254.2 ms |
+| No added load, but other software busy | 3,121 | 1,000 of 1,000 | 2.3 ms | **82.9 ms** | 254.2 ms | 254.6 ms | 983.7 ms | 1,761.6 ms |
+| No added load, but macOS scanning the disk for System Settings' Storage page | 5,773 | 1,000 of 1,000 | 2.4 ms | **55.0 ms** | 242.4 ms | 254.1 ms | 774.7 ms | 1,008.1 ms |
+| 2,000 added opens/s, and other software busy | 9,582 | **968 of 1,000** | 1.3 ms | **8.8 ms** | 22.4 ms | 200.6 ms | 1,900.3 ms | 4,109.0 ms |
+
+- **Every frozen process had already read the file** (3,988 of 3,988). A freeze limits what a process does next; it doesn't stop it from reading the decoy.
+- **eslogger's delay is most of it.** On a quiet Mac 409 of 1,000 freezes took between 250 and 260 ms, which is its 250 ms buffer timer plus a few milliseconds ([Delivery latency](#delivery-latency)).
+- **32 of 1,000 processes weren't frozen in the busiest run**, because their event didn't arrive within 5 s. The run can't say whether those events came later or never. The tool has since learned to tell (`late_ns`). Tracked in #109.
+- **The slow tail** (p99 of 0.8–1.9 s) appeared in all three busy runs and not on the quiet Mac, where nothing took longer than 259 ms. In the run during the disk scan, the 39 freezes over 260 ms came in three bursts. Falling behind with a backlog would explain that, but it isn't proven.
+- **Not a controlled comparison.** The other software (parallel builds and tests of another project) changed during the runs of 2026-12-26, so the difference between the rows isn't due to `--load-rate` alone.
 
 ## Prefilter (M1, #8)
 
