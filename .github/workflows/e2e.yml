@@ -48,3 +48,6 @@ jobs:
 
       - name: Live eslogger tests (as root)
         run: make e2e
+
+      - name: Install, crash, update, uninstall
+        run: make build && ./scripts/e2e-install.sh

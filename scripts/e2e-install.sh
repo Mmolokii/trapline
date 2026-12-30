@@ -1,0 +1,79 @@
+#!/bin/bash
+# Installs Trapline for real, checks that it runs, survives a crash and an
+# update, uninstalls it, and checks that nothing is left (#32).
+#
+# Only for GitHub's throwaway runners: it uses the real paths, plants decoys
+# in the home folder and removes the logs. SIP is off there, so Full Disk
+# Access isn't needed.
+set -euo pipefail
+
+if [ "${GITHUB_ACTIONS:-}" != true ]; then
+  echo "This script changes the Mac it runs on, so it only runs on GitHub's runners." >&2
+  exit 1
+fi
+
+label=io.github.mmolokii.trapline.daemon
+support="/Library/Application Support/Trapline"
+manifest="$support/manifest.json"
+
+fail() {
+  echo "FAILED: $*" >&2
+  sudo tail -n 20 /Library/Logs/Trapline/daemon.log >&2 || true
+  exit 1
+}
+# What Trapline leaves in the system's folders.
+scan() {
+  sudo find /Library /private/var/run /private/var/db /private/etc /usr/local/bin "$HOME/Library/LaunchAgents" \
+    -iname '*trapline*' -not -path '/Library/Developer/*' 2>/dev/null || true
+}
+daemon_pid() { sudo launchctl print "system/$label" | awk '$1 == "pid" { print $3 }'; }
+status() { printf '{"v":1,"id":1,"method":"status"}\n' | nc -U -w 2 /var/run/trapline.sock; }
+within() { # within <seconds> <what> <command...>
+  local end=$((SECONDS + $1)) what=$2
+  shift 2
+  until "$@"; do
+    [ "$SECONDS" -lt "$end" ] || fail "not in time: $what"
+    sleep 0.5
+  done
+}
+protected() { status | grep -q '"protected":true'; }
+
+[ -z "$(scan)" ] || fail "Trapline is already on this Mac: $(scan)"
+
+echo "== install"
+sudo ./bin/trapline install
+[ "$(stat -f '%Su:%Sg %Lp' "$support/bin/trapline")" = "root:wheel 755" ] || fail "the program's owner or mode"
+[ "$(stat -f '%Su:%Sg %Lp' "/Library/LaunchDaemons/$label.plist")" = "root:wheel 644" ] || fail "the job's owner or mode"
+# The runners' ~/.ssh is open to everyone, and Trapline rightly plants nothing
+# in such a folder.
+if [ -d "$HOME/.ssh" ]; then chmod 700 "$HOME/.ssh"; fi
+sudo ./bin/trapline baits plant
+within 20 "protection" protected
+status
+
+echo "== a crash: launchd starts it again"
+old=$(daemon_pid)
+sudo kill -9 "$old"
+restarted() { local p; p=$(daemon_pid); [ -n "$p" ] && [ "$p" != "$old" ]; }
+within 30 "a restart" restarted
+within 20 "protection after the restart" protected
+
+echo "== install again, as an update"
+sudo ./bin/trapline install
+within 20 "protection after the update" protected
+
+echo "== uninstall"
+sudo cat "$manifest" >"$RUNNER_TEMP/manifest.json"
+sudo ./bin/trapline uninstall --purge
+left=$(scan)
+[ -z "$left" ] || fail "left behind: $left"
+if sudo launchctl print "system/$label" >/dev/null 2>&1; then fail "launchd still has the job"; fi
+python3 - "$RUNNER_TEMP/manifest.json" <<'PY' || fail "decoys left behind"
+import json, os, sys
+m = json.load(open(sys.argv[1]))
+paths = [os.path.join(m["home"], e["path"]) for b in m["baits"] for e in b["entries"]]
+left = [p for p in paths if os.path.lexists(p)]
+print(f"{len(paths)} decoy paths checked, {len(left)} left", *left, sep="\n  ")
+sys.exit(1 if left or not paths else 0)
+PY
+echo "✓ installed, restarted, updated and uninstalled; nothing is left"
