@@ -221,7 +221,7 @@ func TestUninstallProblems(t *testing.T) {
 
 func TestLiveInstallDeps(t *testing.T) {
 	d := liveInstallDeps()
-	if len(d.installer.State) != 4 || len(d.installer.LogFiles) != 7 || d.installer.Owner != 0 || d.installer.Group != 0 {
+	if len(d.installer.State) != 5 || len(d.installer.LogFiles) != 7 || d.installer.Owner != 0 || d.installer.Group != 0 {
 		t.Errorf("%+v", d.installer)
 	}
 }

@@ -40,6 +40,11 @@ const (
 // runs as the console user can ask for it.
 type Status struct {
 	Version string `json:"version"`
+	// Build is the daemon's code hash.
+	Build string `json:"build,omitempty"`
+	// GrantedToOlderBuild means that Full Disk Access is missing, but an
+	// earlier build of the installed daemon had it.
+	GrantedToOlderBuild bool `json:"granted_to_older_build,omitempty"`
 	// Protected means that a touch of a bait would be noticed now. There can
 	// be problems all the same.
 	Protected bool          `json:"protected"`
@@ -65,6 +70,7 @@ type state struct {
 	backlogAt     time.Time
 	auditErr      error
 	baitsErr      error
+	granted       string // the last build that could see events
 }
 
 func (d *Daemon) count(f func(s *state)) {
@@ -81,13 +87,14 @@ func (d *Daemon) Status() Status {
 	s := d.st
 	d.mu.Unlock()
 	out := Status{
-		Version: d.o.Version, Problems: []Problem{}, Mode: d.o.Config.Mode, Baits: s.baits, Started: s.started,
+		Version: d.o.Version, Build: d.o.Build, Problems: []Problem{}, Mode: d.o.Config.Mode, Baits: s.baits, Started: s.started,
 		Source:    source.Health{State: source.StateStarting, Since: s.started},
 		Incidents: s.incidents, Panics: s.panics, LastDetection: s.lastDetection,
 	}
 	if s.src != nil {
 		out.Source = s.src.Health()
 	}
+	out.GrantedToOlderBuild = out.Source.Reason == source.ReasonFDAMissing && s.granted != "" && s.granted != d.o.Build
 	out.Protected = out.Source.State.Protecting() && s.baits > 0
 	add := func(c ProblemCode, detail string) { out.Problems = append(out.Problems, Problem{c, detail}) }
 	if out.Source.State != source.StateHealthy {

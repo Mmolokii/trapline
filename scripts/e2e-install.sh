@@ -51,6 +51,11 @@ sudo ./bin/trapline baits plant
 within 20 "protection" protected
 status
 
+echo "== doctor"
+sudo "$support/bin/trapline" doctor
+logs=$(sudo "$support/bin/trapline" logs)
+if grep 'trapline (PID' <<<"$logs"; then fail "the daemon took doctor for a thief"; fi
+
 echo "== a crash: launchd starts it again"
 old=$(daemon_pid)
 sudo kill -9 "$old"

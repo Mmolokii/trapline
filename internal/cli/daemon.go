@@ -32,6 +32,9 @@ type daemonDeps struct {
 	euid         func() int
 	loadConfig   func() (config.Config, config.Source, error)
 	manifestPath string
+	// grantFile is set only when launchd runs the daemon: otherwise the
+	// access belongs to the app it was started from.
+	grantFile    string
 	owner        int // the uid the manifest must belong to: root
 	audit        audit.Files
 	socket       ipc.Socket
@@ -43,7 +46,12 @@ type daemonDeps struct {
 }
 
 func liveDaemonDeps() daemonDeps {
+	grantFile := ""
+	if os.Getppid() == 1 {
+		grantFile = daemon.DefaultGrantFile
+	}
 	return daemonDeps{
+		grantFile:    grantFile,
 		euid:         os.Geteuid,
 		loadConfig:   func() (config.Config, config.Source, error) { return config.Load(config.DefaultPath) },
 		manifestPath: bait.DefaultManifestPath,
@@ -88,7 +96,7 @@ func runDaemon(ctx context.Context, logTo io.Writer, deps daemonDeps) error {
 		return err
 	}
 	log.Info("configuration loaded", "from", from, "mode", cfg.Mode, "freeze_scope", cfg.FreezeScope)
-	self, err := ownIdentity(deps.platform, log)
+	self, build, err := ownIdentity(deps.platform, log)
 	if err != nil {
 		return err
 	}
@@ -113,9 +121,11 @@ func runDaemon(ctx context.Context, logTo io.Writer, deps daemonDeps) error {
 	defer alerts.Close()
 
 	return daemon.New(daemon.Options{
-		Version: version.Get().Version,
-		Config:  cfg,
-		Allow:   policy.DefaultAllowlist(),
+		Version:   version.Get().Version,
+		Build:     build,
+		GrantFile: deps.grantFile,
+		Config:    cfg,
+		Allow:     policy.DefaultAllowlist(),
 		Source: func(ctx context.Context, keep func([]byte) bool, handle func(event.Event) bool) (source.Source, error) {
 			return deps.start(ctx, eslogger.Config{Keep: keep, Handle: handle, Logger: log})
 		},
@@ -143,19 +153,19 @@ func userNames(uid uint32) (names []string, home string) {
 }
 
 // ownIdentity recognises this process, and every other one running the same
-// build, such as `trapline baits remove`.
+// build, such as `trapline baits remove`. build is its code hash.
 //
 // A build without the hardened runtime knows only itself: others could load
 // code into the rest.
-func ownIdentity(p respond.Platform, log *slog.Logger) (*policy.Self, error) {
+func ownIdentity(p respond.Platform, log *slog.Logger) (self *policy.Self, build string, err error) {
 	me, err := p.Inspect(os.Getpid())
 	if err != nil {
-		return nil, fmt.Errorf("look up this process: %w", err)
+		return nil, "", fmt.Errorf("look up this process: %w", err)
 	}
 	if !me.Process.Hardened {
 		log.Warn("this build isn't hardened, so other trapline commands that open decoys raise alerts; build it with make build")
 	}
-	self := policy.NewSelf(policy.Identity{SigningID: me.Process.SigningID, TeamID: me.Process.TeamID, CDHash: me.Process.CDHash})
+	self = policy.NewSelf(policy.Identity{SigningID: me.Process.SigningID, TeamID: me.Process.TeamID, CDHash: me.Process.CDHash})
 	self.Add(me.Process.PID, me.Process.PIDVersion)
-	return self, nil
+	return self, me.Process.CDHash, nil
 }

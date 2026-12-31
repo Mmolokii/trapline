@@ -38,5 +38,6 @@ See https://github.com/Mmolokii/trapline/blob/main/PROGRESS.md`,
 	root.AddCommand(newDaemonCommand(liveDaemonDeps()))
 	root.AddCommand(newInstallCommand(liveInstallDeps()))
 	root.AddCommand(newUninstallCommand(liveInstallDeps()))
+	root.AddCommand(newDoctorCommand(liveDoctorDeps()))
 	return root
 }

@@ -34,7 +34,7 @@ type installDeps struct {
 func liveInstallDeps() installDeps {
 	socket := ipc.Default()
 	paths := install.Default()
-	paths.State = []string{config.DefaultPath, bait.DefaultManifestPath, socket.Path, socket.Path + ".lock"}
+	paths.State = []string{config.DefaultPath, bait.DefaultManifestPath, daemon.DefaultGrantFile, socket.Path, socket.Path + ".lock"}
 	paths.LogFiles = append([]string{install.DaemonLog}, audit.Default().Names()...)
 	return installDeps{
 		euid:      os.Geteuid,

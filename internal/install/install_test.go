@@ -349,3 +349,45 @@ func TestInstallStopsAtAFailingStep(t *testing.T) {
 		})
 	}
 }
+
+func TestCheck(t *testing.T) {
+	in, _, _ := installed(t)
+	if got := in.Check(); len(got) != 0 {
+		t.Errorf("just installed: %+v", got)
+	}
+	for name, tc := range map[string]struct {
+		spoil  func(in *Installer) error
+		path   func(in Installer) string
+		want   error
+		folder bool
+	}{
+		"program missing":  {func(in *Installer) error { return os.Remove(in.Program) }, func(in Installer) string { return in.Program }, fs.ErrNotExist, false},
+		"program writable": {func(in *Installer) error { return os.Chmod(in.Program, 0o775) }, func(in Installer) string { return in.Program }, ErrInsecure, false},
+		"job writable":     {func(in *Installer) error { return os.Chmod(in.Plist, 0o666) }, func(in Installer) string { return in.Plist }, ErrInsecure, false},
+		"job is a link": {func(in *Installer) error {
+			return errors.Join(os.Rename(in.Plist, in.Plist+"2"), os.Symlink(in.Plist+"2", in.Plist))
+		}, func(in Installer) string { return in.Plist }, ErrInsecure, false},
+		"job differs": {func(in *Installer) error { return os.WriteFile(in.Plist, []byte("x"), 0o600) }, func(in Installer) string { return in.Plist }, ErrDiffers, false},
+		"folder":      {func(in *Installer) error { return os.Chmod(in.Support, 0o777) }, func(in Installer) string { return in.Support }, ErrInsecure, true},
+		"folder above": {
+			func(in *Installer) error { return os.Chmod(filepath.Dir(in.Support), 0o777) },
+			func(in Installer) string { return filepath.Dir(in.Support) }, ErrInsecure, true,
+		},
+		"jobs folder": {
+			func(in *Installer) error { return os.Chmod(filepath.Dir(in.Plist), 0o777) },
+			func(in Installer) string { return filepath.Dir(in.Plist) }, ErrInsecure, true,
+		},
+		"logs": {func(in *Installer) error { return os.Chmod(in.Logs, 0o777) }, func(in Installer) string { return in.Logs }, ErrInsecure, true},
+	} {
+		t.Run(name, func(t *testing.T) {
+			in, _, _ := installed(t)
+			if err := tc.spoil(&in); err != nil {
+				t.Fatal(err)
+			}
+			got := in.Check()
+			if len(got) != 1 || got[0].Path != tc.path(in) || !errors.Is(got[0].Err, tc.want) || got[0].Folder != tc.folder {
+				t.Errorf("Check() = %+v", got)
+			}
+		})
+	}
+}
