@@ -51,3 +51,6 @@ jobs:
 
       - name: Install, crash, update, uninstall
         run: make build && ./scripts/e2e-install.sh
+
+      - name: Simulated stealers, without Trapline and with it
+        run: go test -tags e2e -count=1 ./test/e2e/... && ./scripts/e2e-stealer.sh

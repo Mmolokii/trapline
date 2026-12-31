@@ -191,6 +191,13 @@ M2's definition of done is met: five categories planted on a real Mac, remove le
 - **#40**: `trapline agent` shows alerts as notifications; `install` starts it and `uninstall` removes it.
   - **Live on GitHub's runners** (`scripts/e2e-install.sh`): the agent starts, five touched decoys each give a notification in under a second, killing the agent is recorded and launchd starts a new one. Still to do on a real Mac: see one on the screen
 
+## M5.5 status
+
+- **#38**: two simulated stealers, one compiled and one a shell script, run on GitHub's runners without Trapline and then with it enforcing (`test/e2e`, `scripts/e2e-stealer.sh`). Every one was noticed.
+  - **Compiled**: frozen before the zip in all 15 trials with 200 documents to copy, but in only 6 of 15 in an almost empty home. The other nine uploaded everything within 62 ms.
+  - **Shell script**: stopped in 2 of 30 trials, because Trapline doesn't freeze Apple's `bash`. To be decided (#126).
+  - **Found on the way**: a process that was exiting was recorded as a failed freeze (#127, own PR).
+
 ## M5 status
 
 **Done**
