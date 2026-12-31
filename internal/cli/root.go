@@ -9,6 +9,7 @@ import (
 	"github.com/spf13/cobra"
 
 	"github.com/Mmolokii/trapline/internal/audit"
+	"github.com/Mmolokii/trapline/internal/ipc"
 )
 
 // NewRootCommand builds the `trapline` command tree. Output goes to out and
@@ -38,6 +39,7 @@ See https://github.com/Mmolokii/trapline/blob/main/PROGRESS.md`,
 	root.AddCommand(newDaemonCommand(liveDaemonDeps()))
 	root.AddCommand(newInstallCommand(liveInstallDeps()))
 	root.AddCommand(newUninstallCommand(liveInstallDeps()))
+	root.AddCommand(newStatusCommand(askDaemon(ipc.Default())))
 	root.AddCommand(newDoctorCommand(liveDoctorDeps()))
 	return root
 }
