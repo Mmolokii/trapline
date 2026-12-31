@@ -12,7 +12,6 @@ import (
 
 	"github.com/Mmolokii/trapline/internal/daemon"
 	"github.com/Mmolokii/trapline/internal/ipc"
-	"github.com/Mmolokii/trapline/internal/source"
 )
 
 type statusFunc func(ctx context.Context) (daemon.Status, error)
@@ -57,7 +56,7 @@ func runStatus(ctx context.Context, w io.Writer, status statusFunc, asJSON bool)
 		}
 		fmt.Fprintf(w, "%s\n", b)
 	case !running:
-		fmt.Fprintln(w, "NOT PROTECTED: the daemon isn't running")
+		fmt.Fprintln(w, "NOT PROTECTED: "+daemon.WhyNotRunning)
 	default:
 		printStatus(w, st)
 	}
@@ -71,7 +70,7 @@ func printStatus(w io.Writer, st daemon.Status) {
 	if st.Protected {
 		fmt.Fprintln(w, "PROTECTED")
 	} else {
-		fmt.Fprintf(w, "NOT PROTECTED: %s\n", printable(whyNot(st)))
+		fmt.Fprintf(w, "NOT PROTECTED: %s\n", printable(st.WhyNot()))
 	}
 	last := "none since the daemon started"
 	if !st.LastDetection.IsZero() {
@@ -99,20 +98,6 @@ Daemon          %s, since %s
 			first = false
 		}
 		fmt.Fprintf(w, "  %s\n", printable(text))
-	}
-}
-
-// whyNot is why a touch of a decoy would go unnoticed.
-func whyNot(st daemon.Status) string {
-	switch {
-	case st.Source.State.Protecting():
-		return "no decoys are planted"
-	case st.Source.State == source.StateStarting:
-		return "the daemon is starting"
-	case st.Source.Reason == source.ReasonFDAMissing:
-		return "Full Disk Access is missing"
-	default:
-		return fmt.Sprintf("no file events arrive (%s %s)", st.Source.State, st.Source.Reason)
 	}
 }
 

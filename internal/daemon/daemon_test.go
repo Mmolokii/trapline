@@ -718,3 +718,20 @@ func TestRemembersFrozenProcesses(t *testing.T) {
 		t.Errorf("log: %s", log)
 	}
 }
+
+func TestWhyNot(t *testing.T) {
+	status := func(protected bool, s source.State, r source.Reason) Status {
+		return Status{Protected: protected, Source: source.Health{State: s, Reason: r}}
+	}
+	for want, st := range map[string]Status{
+		"":                            status(true, source.StateDegraded, source.ReasonDropped),
+		"no decoys are planted":       status(false, source.StateHealthy, ""),
+		"the daemon is starting":      status(false, source.StateStarting, ""),
+		"Full Disk Access is missing": status(false, source.StateFailed, source.ReasonFDAMissing),
+		"no file events arrive (failed not-root)": status(false, source.StateFailed, source.ReasonNotRoot),
+	} {
+		if got := st.WhyNot(); got != want {
+			t.Errorf("%q, want %q", got, want)
+		}
+	}
+}

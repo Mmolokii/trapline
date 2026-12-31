@@ -34,6 +34,8 @@ type fake struct {
 	open    int
 	shown   []string
 	showErr error
+	// status answers the daemon's other method; nil means protected.
+	status func() (daemon.Status, error)
 }
 
 var errGone = errors.New("gone")
@@ -52,6 +54,15 @@ func (f *fake) Dial(context.Context) (Conn, error) {
 func (f *fake) Close() error { f.mu.Lock(); defer f.mu.Unlock(); f.open--; return nil }
 
 func (f *fake) Call(ctx context.Context, method string, params, result any) error {
+	if method == daemon.MethodStatus {
+		st := daemon.Status{Protected: true}
+		var err error
+		if f.status != nil {
+			st, err = f.status()
+		}
+		*result.(*daemon.Status) = st
+		return err
+	}
 	f.mu.Lock()
 	p := params.(daemon.AlertsParams)
 	f.shownTo = append(f.shownTo, p.Shown)
@@ -140,7 +151,7 @@ func TestReconnects(t *testing.T) {
 			t.Errorf("waited %v", waits)
 		}
 		// A new connection starts from 0: the daemon may have restarted.
-		if !slices.Equal(f.shownTo[:4], []uint64{0, 4, 0, 1}) || !slices.Equal(f.shown, []string{"one|b", "two|b"}) {
+		if !slices.Equal(f.shownTo[:4], []uint64{0, 4, 0, 1}) || !slices.Equal(f.shown, []string{lost(daemon.WhyNotRunning), "one|b", "two|b"}) {
 			t.Errorf("%v, shown %v", f.shownTo, f.shown)
 		}
 		if n := strings.Count(log, "trying again"); n < 2 || n > 4 {
