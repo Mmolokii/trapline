@@ -6,6 +6,7 @@ import (
 	"errors"
 	"os"
 	"path/filepath"
+	"slices"
 	"strings"
 	"testing"
 	"time"
@@ -221,7 +222,10 @@ func TestUninstallProblems(t *testing.T) {
 
 func TestLiveInstallDeps(t *testing.T) {
 	d := liveInstallDeps()
-	if len(d.installer.State) != 5 || len(d.installer.LogFiles) != 7 || d.installer.Owner != 0 || d.installer.Group != 0 {
+	if len(d.installer.State) != 5 || len(d.installer.LogFiles) != 12 || d.installer.Owner != 0 || d.installer.Group != 0 {
 		t.Errorf("%+v", d.installer)
+	}
+	if job := daemonLog().Path; job != filepath.Join(d.installer.Logs, install.DaemonLog) || !slices.Contains(d.installer.LogFiles, "daemon.log.5") {
+		t.Errorf("%s, %q", job, d.installer.LogFiles)
 	}
 }

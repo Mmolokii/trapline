@@ -35,7 +35,7 @@ func liveInstallDeps() installDeps {
 	socket := ipc.Default()
 	paths := install.Default()
 	paths.State = []string{config.DefaultPath, bait.DefaultManifestPath, daemon.DefaultGrantFile, socket.Path, socket.Path + ".lock"}
-	paths.LogFiles = append([]string{install.DaemonLog}, audit.Default().Names()...)
+	paths.LogFiles = append(daemonLog().Names(), audit.Default().Names()...)
 	return installDeps{
 		euid:      os.Geteuid,
 		program:   os.Executable,

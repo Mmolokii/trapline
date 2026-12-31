@@ -56,6 +56,8 @@ Its log says why:
 sudo tail -n 20 /Library/Logs/Trapline/daemon.log
 ```
 
+It starts a new file at 10 MB. The 5 older ones are `daemon.log.1` (the newest) to `daemon.log.5`.
+
 - **A mistake in `config.yaml`** names the key or the line. Correct it, or remove the file to use the defaults. See [configuration.md](configuration.md).
 - **"not safe to trust"**: someone other than root could change the file. Make sure you know what is in it, then: `sudo chown root:wheel` and `sudo chmod 644` on it.
 - **"another Trapline daemon is running"**: one was started by hand. Stop that one.

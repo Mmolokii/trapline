@@ -4,6 +4,7 @@ import (
 	"bytes"
 	"context"
 	"errors"
+	"io"
 	"log/slog"
 	"os"
 	"path/filepath"
@@ -186,6 +187,40 @@ func TestDaemonDoesNotStart(t *testing.T) {
 	}
 }
 
+func TestDaemonsOwnLog(t *testing.T) {
+	for name, tc := range map[string]struct {
+		err      error
+		own, std []string
+	}{
+		"taken over": {nil, []string{"configuration loaded"}, nil},
+		"can't":      {errors.New("not the log"), nil, []string{"configuration loaded", "nothing limits the size of this log", "not the log"}},
+	} {
+		t.Run(name, func(t *testing.T) {
+			deps, _ := daemonRig(t)
+			deps.platform = noPlatform{} // it logs, then stops
+			var own, std bytes.Buffer
+			deps.ownLog = func() (io.Writer, error) { return &own, tc.err }
+			if err := runDaemon(t.Context(), &std, deps); err == nil {
+				t.Fatal("it started")
+			}
+			for _, l := range []struct {
+				name string
+				got  string
+				want []string
+			}{{"own log", own.String(), tc.own}, {"standard error", std.String(), tc.std}} {
+				if len(l.want) == 0 && l.got != "" {
+					t.Errorf("%s: %q", l.name, l.got)
+				}
+				for _, w := range l.want {
+					if !strings.Contains(l.got, w) {
+						t.Errorf("%s has no %q: %q", l.name, w, l.got)
+					}
+				}
+			}
+		})
+	}
+}
+
 type noPlatform struct{ respond.Platform }
 
 func (noPlatform) Inspect(int) (respond.Live, error) { return respond.Live{}, detect.ErrNoProcess }
@@ -206,6 +241,9 @@ func TestUserNames(t *testing.T) {
 
 func TestLiveDaemonDeps(t *testing.T) {
 	d := liveDaemonDeps()
+	if os.Getppid() != 1 && d.ownLog != nil {
+		t.Error("a daemon started by hand would take over its terminal")
+	}
 	if d.manifestPath != bait.DefaultManifestPath || d.owner != 0 || d.socket != ipc.Default() || d.audit != audit.Default() {
 		t.Errorf("%+v", d)
 	}
