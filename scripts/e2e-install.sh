@@ -86,6 +86,17 @@ shown() { [ "$(grep -c 'msg=shown' "$RUNNER_TEMP/agent.log")" -ge "$touched" ]; 
 within 20 "$touched notifications" shown
 cat "$RUNNER_TEMP/agent.log"
 if grep -Eo 'after=.*' "$RUNNER_TEMP/agent.log" | grep -Ev '^after=[0-9.]+ms$'; then fail "a notification took a second or more"; fi
+
+echo "== the agent says when protection stops, and when it's back"
+said() { grep -q "protected=$1" "$RUNNER_TEMP/agent.log"; }
+if grep "protected=" "$RUNNER_TEMP/agent.log"; then fail "a notice although nothing was wrong"; fi
+sudo launchctl bootout "system/$label"
+within 120 "the notice that protection has stopped" said false
+grep 'protected=false' "$RUNNER_TEMP/agent.log" | grep -q "the daemon isn't running" || fail "the notice gives the wrong reason"
+sudo launchctl bootstrap system "/Library/LaunchDaemons/$label.plist"
+within 120 "the notice that protection is back" said true
+grep 'protected=' "$RUNNER_TEMP/agent.log"
+[ "$(grep -c 'protected=' "$RUNNER_TEMP/agent.log")" -eq 2 ] || fail "more than one notice each"
 kill "$by_hand"
 wait "$by_hand" || true
 
