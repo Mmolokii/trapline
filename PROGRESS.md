@@ -189,6 +189,13 @@ M2's definition of done is met: five categories planted on a real Mac, remove le
 - **#141** (part of #42): `trapline learning report` lists the programs that touched decoys, by code signature, with advice on each. Not yet run on a real week of learning mode. Allowing from the report waits for #33
 - **#39**: [ADR 0008](docs/adr/0008-alert-ui-osascript-first-then-a-swift-helper.md): alerts through osascript first, then a small Swift helper app that only draws
 
+## M5.5 status
+
+- **#38**: two simulated stealers, one compiled and one a shell script, run on GitHub's runners without Trapline and then with it enforcing (`test/e2e`, `scripts/e2e-stealer.sh`). Every one was noticed.
+  - **Compiled**: frozen before the zip in all 15 trials with 200 documents to copy, but in only 6 of 15 in an almost empty home. The other nine uploaded everything within 62 ms.
+  - **Shell script**: stopped in 2 of 30 trials, because Trapline doesn't freeze Apple's `bash`. To be decided (#126).
+  - **Found on the way**: a process that was exiting was recorded as a failed freeze (#127, own PR).
+
 ## M5 status
 
 **Done**
