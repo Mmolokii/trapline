@@ -200,6 +200,7 @@ func fixtureLineCount(t *testing.T) int {
 
 func TestStreamsEventsAndPassesEventNames(t *testing.T) {
 	f := newFake(t, []string{"stream"}, nil)
+	before := time.Now()
 	s, err := Start(context.Background(), f.config())
 	must(t, err)
 	defer s.Close()
@@ -207,6 +208,9 @@ func TestStreamsEventsAndPassesEventNames(t *testing.T) {
 	n := fixtureLineCount(t)
 	got := collect(t, s, n)
 	for i, e := range got {
+		if e.Received.Before(before) || e.Received.After(time.Now()) {
+			t.Fatalf("event %d received %v", i, e.Received)
+		}
 		if e.Seq != uint64(i+1) {
 			t.Fatalf("event %d has Seq %d", i, e.Seq)
 		}

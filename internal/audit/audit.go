@@ -81,6 +81,11 @@ type Action struct {
 	Reason string         `json:"reason,omitempty"`
 	// LatencyMS is the time from the touch to the confirmed result.
 	LatencyMS float64 `json:"latency_ms"`
+	// DeliveryMS is the part of it before Trapline read the event, and
+	// ActMS the part the action itself took. The rest went to deciding and
+	// to waiting for other incidents. Left out when not known.
+	DeliveryMS float64 `json:"delivery_ms,omitempty"`
+	ActMS      float64 `json:"act_ms,omitempty"`
 }
 
 // NewDetection is the record of a detection and what the policy decided.
@@ -100,10 +105,18 @@ func NewAction(inc detect.Incident, o respond.Outcome) Record {
 	r.Time, r.Process = o.At, o.Process
 	r.Action = &Action{
 		Type: o.Action, Status: o.Status, Method: o.Method, Reason: o.Reason,
-		LatencyMS: float64(o.At.Sub(inc.Time).Microseconds()) / 1000,
+		LatencyMS: millis(inc.Time, o.At),
+	}
+	if !inc.Received.IsZero() {
+		r.Action.DeliveryMS = millis(inc.Time, inc.Received)
+	}
+	if !o.Began.IsZero() {
+		r.Action.ActMS = millis(o.Began, o.At)
 	}
 	return r
 }
+
+func millis(from, to time.Time) float64 { return float64(to.Sub(from).Microseconds()) / 1000 }
 
 func head(inc detect.Incident, k Kind) Record {
 	return Record{V: 1, Kind: k, ID: inc.ID, Category: inc.Category, Decoy: inc.Decoy, Bait: inc.Bait}
