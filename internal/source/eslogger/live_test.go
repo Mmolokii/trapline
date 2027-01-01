@@ -10,6 +10,7 @@ import (
 	"os"
 	"path/filepath"
 	"regexp"
+	"slices"
 	"strconv"
 	"strings"
 	"sync"
@@ -440,7 +441,7 @@ func TestMissingBinaryReportsAndRetries(t *testing.T) {
 
 func TestDefaults(t *testing.T) {
 	c := Config{MinBackoff: time.Minute, MaxBackoff: time.Second}.withDefaults()
-	if c.Path != DefaultPath || len(c.Events) != len(event.Ops()) || c.Logger == nil ||
+	if c.Path != DefaultPath || len(c.Events) != len(event.Ops())-1 || slices.Contains(c.Events, event.OpClose) || c.Logger == nil ||
 		c.StableAfter != DefaultStableAfter || c.StartGrace != DefaultStartGrace ||
 		c.StopTimeout != DefaultStopTimeout || c.Buffer != DefaultBuffer {
 		t.Errorf("defaults = %+v", c)

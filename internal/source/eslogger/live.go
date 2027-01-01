@@ -10,6 +10,7 @@ import (
 	"log/slog"
 	"os/exec"
 	"runtime/debug"
+	"slices"
 	"strings"
 	"sync"
 	"time"
@@ -46,7 +47,7 @@ const (
 type Config struct {
 	// Path to the eslogger binary. Must be absolute. Default DefaultPath.
 	Path string
-	// Events to subscribe to. Default: every operation Trapline decodes.
+	// Events to subscribe to. Default: see defaultEvents.
 	Events []event.Op
 	// Keep, if set, sees every raw line before it's decoded and returns
 	// false to drop it cheaply. This is where the prefilter goes (#8).
@@ -74,12 +75,19 @@ type Config struct {
 	Buffer int
 }
 
+// defaultEvents is every operation but close. Those are more than half of
+// eslogger's lines, which makes it fall behind on a busy Mac, and a file that
+// was changed was opened first, which is already a hit (ADR 0014).
+func defaultEvents() []event.Op {
+	return slices.DeleteFunc(event.Ops(), func(o event.Op) bool { return o == event.OpClose })
+}
+
 func (c Config) withDefaults() Config {
 	if c.Path == "" {
 		c.Path = DefaultPath
 	}
 	if len(c.Events) == 0 {
-		c.Events = event.Ops()
+		c.Events = defaultEvents()
 	}
 	if c.Logger == nil {
 		c.Logger = slog.Default()

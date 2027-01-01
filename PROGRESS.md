@@ -201,6 +201,7 @@ M2's definition of done is met: five categories planted on a real Mac, remove le
 
 ## M5.5 status
 
+- **#161** (part of #155): Trapline no longer asks eslogger for `close` events, more than half of its output (ADR 0014)
 - **#38**: two simulated stealers, one compiled and one a shell script, run on GitHub's runners without Trapline and then with it enforcing (`test/e2e`, `scripts/e2e-stealer.sh`). Every one was noticed.
   - **Compiled**: frozen before the zip in all 15 trials with 200 documents to copy, but in only 6 of 15 in an almost empty home. The other nine uploaded everything within 62 ms.
   - **Shell script**: stopped in 2 of 30 trials, because Trapline doesn't freeze Apple's `bash`. To be decided (#126).
