@@ -80,7 +80,7 @@ sinks:
 | Category | What's planted |
 |---|---|
 | `wallet` | Exodus and Electrum wallet folders, each only if that app isn't installed |
-| `browser` | A profile for a Chromium-family browser that isn't installed |
+| `browser` | A profile for a Chromium-family browser that isn't installed, with a made-up MetaMask wallet in it |
 | `messenger` | Data folders of Discord and Telegram Desktop with a made-up session in each, each only if that app isn't installed. Any app named `Telegram.app` counts as Telegram Desktop, so with Telegram's other macOS app installed there's no Telegram decoy |
 | `aws` | A credentials backup next to `~/.aws/credentials` (such as `credentials.bak`), never the file the AWS CLI reads |
 | `gcp` | A Google Cloud service account key in `~/.gcp`, named as Google's console names it, never in `~/.config/gcloud`. The key is real but belongs to no account. A program that looks only in `~/.config/gcloud` won't touch it |
