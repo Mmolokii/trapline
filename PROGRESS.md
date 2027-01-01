@@ -187,7 +187,8 @@ M2's definition of done is met: five categories planted on a real Mac, remove le
 - **#148** (part of #49): decoys for Google Cloud (a service account key in `~/.gcp`) and Azure (an old copy of the CLI's folder). They can't go where those tools read, so a program that looks only there won't touch them. Not yet planted on a real Mac, nor watched for a day for other programs touching them
 - **#150** (part of #49): documents in `~/Downloads`: a Chrome password export, GitHub recovery codes and a KeePass database. They raise an alert and never freeze, because people open such files themselves. Not yet planted on a real Mac
 - **#154** (part of #49): Discord and Telegram Desktop sessions, each only if that app isn't installed. Not yet planted on a real Mac
-- Left in #49: Firefox, and MetaMask in a browser that isn't installed
+- **#165** (part of #49): a Firefox profile with saved logins and cookies, only if Firefox isn't installed. Built from a recording of Firefox 162 on a GitHub runner. Not yet planted on a real Mac
+- Left in #49: MetaMask (#163)
 
 ## M6 status
 

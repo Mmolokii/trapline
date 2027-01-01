@@ -137,6 +137,7 @@ func TestFirefoxReference(t *testing.T) {
 		b, err := os.ReadFile(filepath.Join(root, name)) //nolint:gosec // the test's own profile
 		t.Logf("%s (%v):\n%s", name, err, b)
 	}
+	gen, decoy, _ := firefoxProfile(t)
 	profiles, _ := filepath.Glob(filepath.Join(root, "Profiles", "*"))
 	for _, p := range profiles {
 		b, err := os.ReadFile(filepath.Join(p, "times.json")) //nolint:gosec // as above
@@ -150,8 +151,14 @@ func TestFirefoxReference(t *testing.T) {
 		}
 		t.Logf("profile %s\nlogins.json:\n%s", p, b)
 		for _, name := range []string{"key4.db", "cookies.sqlite"} {
-			b, _ := json.MarshalIndent(inspectDB(t, filepath.Join(p, name)), "", "  ")
+			info := inspectDB(t, filepath.Join(p, name))
+			b, _ := json.MarshalIndent(info, "", "  ")
 			t.Logf("%s:\n%s", name, b)
+			// A failure here means Firefox changed: record a new reference and
+			// update gen_firefox_schema.go.
+			if d := sameAsChrome(inspectDB(t, filepath.Join(gen, decoy, name)), info); len(d) > 0 {
+				t.Errorf("decoy %s differs from this Firefox's in: %v", name, d)
+			}
 		}
 		logCells(t, filepath.Join(p, "key4.db"), "SELECT * FROM metaData")
 		logCells(t, filepath.Join(p, "key4.db"), "SELECT * FROM nssPrivate")

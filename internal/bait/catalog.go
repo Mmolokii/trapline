@@ -152,6 +152,24 @@ func Catalog() []Category {
 			},
 		},
 		{
+			Name:     config.CategoryFirefox,
+			Summary:  "a Firefox profile, if Firefox isn't installed",
+			Severity: SeverityFreeze,
+			Pick:     PickAll,
+			Decoys: []Decoy{{
+				Name: "firefox",
+				App: &App{
+					// The three share a data folder.
+					Name:      "Firefox",
+					Bundles:   []string{"Firefox.app", "Firefox Developer Edition.app", "Firefox Nightly.app"},
+					BundleIDs: []string{"org.mozilla.firefox", "org.mozilla.firefoxdeveloperedition", "org.mozilla.nightly"},
+				},
+				Roots:    []string{"Library/Application Support/Firefox"},
+				DirMode:  0o700,
+				Generate: GenerateFirefoxProfile,
+			}},
+		},
+		{
 			Name:     config.CategoryMessenger,
 			Summary:  "Discord and Telegram sessions for apps that aren't installed",
 			Severity: SeverityFreeze,

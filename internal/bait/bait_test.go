@@ -74,7 +74,7 @@ func TestCatalogMetadata(t *testing.T) {
 	// App categories must imitate apps; credential categories must not.
 	for _, c := range Catalog() {
 		for _, d := range c.Decoys {
-			wantApp := c.Name == config.CategoryWallet || c.Name == config.CategoryBrowser || c.Name == config.CategoryMessenger
+			wantApp := c.Name == config.CategoryWallet || c.Name == config.CategoryBrowser || c.Name == config.CategoryFirefox || c.Name == config.CategoryMessenger
 			if (d.App != nil) != wantApp {
 				t.Errorf("%s/%s: App set = %v, want %v", c.Name, d.Name, d.App != nil, wantApp)
 			}
