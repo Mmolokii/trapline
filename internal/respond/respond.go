@@ -86,6 +86,9 @@ type Outcome struct {
 	Process event.Process `json:"process"`
 	Status  Status        `json:"status"`
 	Method  Method        `json:"method,omitempty"`
+	// Began is when the responder started on a freeze that an incident or
+	// Freeze asked for, and zero for everything else.
+	Began time.Time `json:"began,omitzero"`
 	// At is when the result was confirmed.
 	At     time.Time `json:"at"`
 	Reason string    `json:"reason,omitempty"`
@@ -161,7 +164,10 @@ func (r *Responder) Freeze(p event.Process) Outcome { return r.freezeFor(p, "") 
 func (r *Responder) freezeFor(p event.Process, incident string) Outcome {
 	r.mu.Lock()
 	defer r.mu.Unlock()
-	return r.freezeLocked(p, freeze{incident: incident, since: time.Now()})
+	began := time.Now()
+	o := r.freezeLocked(p, freeze{incident: incident, since: began})
+	o.Began = began
+	return o
 }
 
 // freezeLocked freezes p and remembers it as f. The caller holds mu.

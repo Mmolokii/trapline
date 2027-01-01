@@ -45,9 +45,11 @@ type Ancestor struct {
 // Incident is the record of a detection (DESIGN §4): what was touched, how,
 // and by whom. The policy's decision and the response are added later.
 type Incident struct {
-	V        int       `json:"v"`
-	ID       string    `json:"id"`
-	Time     time.Time `json:"time"`
+	V    int       `json:"v"`
+	ID   string    `json:"id"`
+	Time time.Time `json:"time"`
+	// Received is when Trapline read the event; zero if that isn't known.
+	Received time.Time `json:"-"`
 	Category string    `json:"category"`
 	Decoy    string    `json:"decoy"`
 	Severity string    `json:"severity"`
@@ -81,7 +83,7 @@ type Enricher struct {
 func (en Enricher) Enrich(h Hit) Incident {
 	p := h.Event.Process
 	inc := Incident{
-		V: 1, ID: en.newID(), Time: h.Event.Time,
+		V: 1, ID: en.newID(), Time: h.Event.Time, Received: h.Event.Received,
 		Category: h.Bait.Category, Decoy: h.Bait.Decoy, Severity: h.Bait.Severity,
 		Bait: h.Bait.Path, Origin: h.Bait.Origin,
 		Kind: h.Kind.String(), Op: h.Event.Op.String(), DestPath: h.Event.DestPath,

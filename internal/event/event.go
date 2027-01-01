@@ -19,6 +19,9 @@ type Event struct {
 	// Time is when the kernel recorded the operation (the ES message time),
 	// not when Trapline received it. Latency is measured from here.
 	Time time.Time `json:"time"`
+	// Received is when Trapline read the event, for a live source. Zero for
+	// a recording.
+	Received time.Time `json:"-"`
 	// Seq is the source's sequence number for this event, increasing by one
 	// per event delivered. A gap means the source dropped events.
 	Seq uint64 `json:"seq"`

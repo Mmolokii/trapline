@@ -453,6 +453,7 @@ func (s *Source) handleLine(ctx context.Context, line []byte) {
 	if s.cfg.Keep != nil && !s.cfg.Keep(line) {
 		return
 	}
+	received := time.Now()
 	e, err := Decode(line)
 	if err != nil {
 		s.drop(err.Error())
@@ -461,7 +462,7 @@ func (s *Source) handleLine(ctx context.Context, line []byte) {
 	}
 	s.mu.Lock()
 	s.seq++
-	e.Seq = s.seq
+	e.Seq, e.Received = s.seq, received
 	s.mu.Unlock()
 	if s.cfg.Handle != nil && !s.cfg.Handle(e) {
 		s.mu.Lock()

@@ -369,7 +369,9 @@ func TestFreezesThenRecords(t *testing.T) {
 			t.Error("recorded before it was frozen")
 		}
 	}
-	r.emit(opens(p, seed))
+	e := opens(p, seed)
+	e.Received = e.Time.Add(70 * time.Millisecond)
+	r.emit(e)
 	r.emit(opens(p, seed)) // the same burst
 	r.emit(opens(p, "/Users/user/other"))
 	within(t, "both records", func() bool { return len(r.audit.all()) == 2 })
@@ -379,7 +381,10 @@ func TestFreezesThenRecords(t *testing.T) {
 	recs := r.audit.all()
 	if len(recs) != 2 || recs[0].Kind != audit.KindDetection || recs[1].Kind != audit.KindAction ||
 		recs[0].ID != recs[1].ID || recs[1].Action.Status != respond.StatusDone {
-		t.Errorf("records: %+v", recs)
+		t.Fatalf("records: %+v", recs)
+	}
+	if a := recs[1].Action; a.DeliveryMS != 70 || a.ActMS < 0 {
+		t.Errorf("action: %+v", a)
 	}
 	if s := r.log.String(); strings.Contains(s, "/Users/") || !strings.Contains(s, recs[0].ID) {
 		t.Errorf("the daemon's log: %s", s)
