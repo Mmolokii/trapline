@@ -261,4 +261,6 @@ Every stealer was noticed: 60 of 60.
 - **There are two groups.** In the first two columns the stealer touched a decoy 2 to 6 ms after starting and was frozen 20 to 32 ms after that. In the other three it touched its first decoy after 10 to 30 ms and, where it was stopped, was frozen 118 to 164 ms after that. The browser decoy is picked at random: it was Opera's and Chromium's in the first two columns, and Brave's, one folder deeper, in the other three. Why the freeze is slower in the second group isn't known.
 - **A shell script is usually not stopped.** Each `cp` has exited by the time its event arrives, and Trapline never freezes Apple's `bash`. In the two trials that stopped, a `cp` was still running and was frozen, so the script waited for it (#126).
 
-CI fails if a stealer goes unnoticed, or if the compiled one starts to zip when it has documents to copy. The other results are only reported.
+**Slower since, on `macos-26` runners (2027-01-01):** in [one run](https://github.com/Mmolokii/trapline/actions/runs/53101651497) a compiled stealer with 200 documents was frozen only after 1,371 ms, with its zip finished but not uploaded. In [another](https://github.com/Mmolokii/trapline/actions/runs/53102041303), records reached the log more than a second after three stealers had finished (#152). Why isn't known.
+
+CI fails if a stealer goes unnoticed for 10 s after it ends, or if the compiled one starts to zip when it has documents to copy. The other results are only reported.
