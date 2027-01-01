@@ -23,6 +23,7 @@ fi
 support="/Library/Application Support/Trapline"
 audit=/Library/Logs/Trapline/audit.jsonl
 port=8799
+watching= # set once Trapline is installed
 work=$(mktemp -d "$RUNNER_TEMP/stealer.XXXXXX")
 results="$work/results.jsonl"
 
@@ -55,8 +56,21 @@ trial() {
     if [ "$now" = "$last" ]; then quiet=$((quiet + 1)); else quiet=0 last=$now; fi
     sleep 0.5
   done
-  sleep 1 # for the last records
+  # Records can come seconds late on a slow runner (#152): wait for the first
+  # one of this trial, and say how long that took.
+  local waited=0
+  sleep 1
   sudo cat "$audit" 2>/dev/null >"$dir/audit.jsonl" || true
+  while [ -n "$watching" ] && [ "$waited" -lt 10 ] && ! python3 scripts/e2e_stealer_report.py --noticed "$dir"; do
+    sleep 1
+    waited=$((waited + 1))
+    sudo cat "$audit" >"$dir/audit.jsonl"
+  done
+  if [ "$waited" -gt 0 ]; then
+    sleep 1 # for the last records
+    sudo cat "$audit" >"$dir/audit.jsonl"
+  fi
+  echo "$waited" >"$dir/waited"
   python3 scripts/e2e_stealer_report.py "$name" "$pid" "$dir" | tee -a "$results"
   # The trial is over. A frozen process is still there, so end it.
   sudo pkill -KILL -P "$pid" 2>/dev/null || true
@@ -84,6 +98,7 @@ until protected; do
   [ "$SECONDS" -lt "$end" ] || fail "not protected in time"
   sleep 0.5
 done
+watching=yes
 for i in 1 2 3; do
   trial "small-home-program-$i" program
   trial "small-home-script-$i" script
