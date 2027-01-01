@@ -335,8 +335,7 @@ func uuid(r *rand.Rand) string {
 	b := randBytes(r, 16)
 	b[6] = b[6]&0x0f | 0x40
 	b[8] = b[8]&0x3f | 0x80
-	h := hexString(b)
-	return h[:8] + "-" + h[8:12] + "-" + h[12:16] + "-" + h[16:20] + "-" + h[20:]
+	return formatUUID(b)
 }
 
 // GenerateChromiumProfile produces a Chromium-family browser's user data

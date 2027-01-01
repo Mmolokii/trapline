@@ -107,14 +107,6 @@ func formatUUID(b []byte) string {
 	return h[:8] + "-" + h[8:12] + "-" + h[12:16] + "-" + h[16:20] + "-" + h[20:]
 }
 
-// uuid4 returns a random (version 4) UUID.
-func uuid4(r *rand.Rand) string {
-	b := randBytes(r, 16)
-	b[6] = b[6]&0x0f | 0x40
-	b[8] = b[8]&0x3f | 0x80
-	return formatUUID(b)
-}
-
 // uuid1 returns a version 1 UUID made at t, as Python's uuid.uuid1 does, for a
 // random network card.
 func uuid1(r *rand.Rand, t time.Time) string {
@@ -133,7 +125,7 @@ func uuid1(r *rand.Rand, t time.Time) string {
 // `az login --service-principal`: the secret, in the clear, and the list of
 // subscriptions.
 func GenerateAzureCLI(r *rand.Rand, now time.Time) ([]File, error) {
-	tenant, client := uuid4(r), uuid4(r)
+	tenant, client := uuid(r), uuid(r)
 	// Entra ID's client secrets: three characters, a digit, "Q~", and 34 more.
 	secret := randString(r, alnum, 3) + randString(r, digits, 1) + "Q~" + randString(r, alnum+"_~.-", 34)
 	entries := fmt.Sprintf("[\n    {\n        \"tenant\": %q,\n        \"client_id\": %q,\n        \"client_secret\": %q\n    }\n]", tenant, client, secret)
@@ -144,7 +136,7 @@ func GenerateAzureCLI(r *rand.Rand, now time.Time) ([]File, error) {
 	def := r.IntN(len(subs))
 	for i := range subs {
 		subs[i] = fmt.Sprintf(`{"id": %q, "name": %q, "state": "Enabled", "user": {"name": %q, "type": "servicePrincipal"}, "isDefault": %t, "tenantId": %q, "environmentName": "AzureCloud", "homeTenantId": %q, "managedByTenants": []}`,
-			uuid4(r), names[i], client, i == def, tenant, tenant)
+			uuid(r), names[i], client, i == def, tenant, tenant)
 	}
 	login := Backdate(r, now, MinAge+time.Minute, MaxAge)
 	installed := login.Add(-time.Hour - time.Duration(r.Int64N(int64(90*24*time.Hour))))

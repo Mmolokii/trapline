@@ -152,6 +152,32 @@ func Catalog() []Category {
 			},
 		},
 		{
+			Name:     config.CategoryMessenger,
+			Summary:  "Discord and Telegram sessions for apps that aren't installed",
+			Severity: SeverityFreeze,
+			Pick:     PickAll,
+			Decoys: []Decoy{
+				{
+					Name:     "discord",
+					App:      &App{Name: "Discord", Bundles: []string{"Discord.app"}, BundleIDs: []string{"com.hnc.Discord"}},
+					Roots:    []string{"Library/Application Support/discord"},
+					DirMode:  0o700, // Electron creates its user data folders 0700
+					Generate: GenerateDiscordSession,
+				},
+				{
+					Name: "telegram",
+					App: &App{
+						// Its own installer calls it Telegram.app, as the other
+						// macOS client is called; Homebrew renames it.
+						Name: "Telegram Desktop", Bundles: []string{"Telegram Desktop.app", "Telegram.app"},
+						BundleIDs: []string{"com.tdesktop.Telegram"},
+					},
+					Roots:    []string{"Library/Application Support/Telegram Desktop"},
+					Generate: GenerateTelegramSession,
+				},
+			},
+		},
+		{
 			Name:     config.CategoryAWS,
 			Summary:  "an AWS credentials backup beside ~/.aws/credentials, never that file",
 			Severity: SeverityFreeze,
