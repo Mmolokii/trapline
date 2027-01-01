@@ -1,6 +1,6 @@
 {
-  "browser": "Google Chrome 158.0.8127.37",
-  "recorded_by": "browser-reference.yml run 46577998230 (macos-15, fresh profile, mock keychain); encrypted-value prefix v11 also with the real keychain",
+  "browser": "Google Chrome 159.0.8154.59",
+  "recorded_by": "browser-reference.yml run 53106772550 (macos-15, fresh profile, mock keychain); encrypted-value prefix v11 also with the real keychain",
   "databases": {
     "Login Data": {
       "page_size": 2048,
@@ -214,7 +214,7 @@
       ],
       "meta": {
         "Builtin Keyword Country": "21843",
-        "Builtin Keyword Version": "215",
+        "Builtin Keyword Version": "216",
         "Is Prepopulated Engines Migration Enabled": "0",
         "Starter Pack Keyword Version": "13",
         "last_compatible_version": "160",

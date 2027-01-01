@@ -20,7 +20,7 @@ import (
 // with mattn/go-sqlite3 (ADR 0012), with the schema, page size and meta rows
 // Chrome itself writes (gen_browser_schema.go). Secrets are "v11" followed by
 // random bytes of the length Chrome's AES-128-CBC would produce: the prefix
-// Chrome 158 writes on macOS, with the login keychain and with the mock one.
+// Chrome 159 writes on macOS, with the login keychain and with the mock one.
 // Nothing decrypts.
 
 // ErrNoSQLite is returned when the binary was built without cgo, so the

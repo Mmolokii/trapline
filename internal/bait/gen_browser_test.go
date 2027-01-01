@@ -20,7 +20,7 @@ type chromeReference struct {
 
 func loadChromeReference(t *testing.T) chromeReference {
 	t.Helper()
-	b, err := os.ReadFile("../../testdata/chromium/chrome-158.0.8127.37.json")
+	b, err := os.ReadFile("../../testdata/chromium/chrome-159.0.8154.59.json")
 	if err != nil {
 		t.Fatal(err)
 	}
