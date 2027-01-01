@@ -60,18 +60,20 @@ const (
 // Category names a family of baits.
 type Category string
 
-// The MVP categories (M2). The bait catalog (#14) must define exactly these.
+// The categories. The bait catalog (#14) must define exactly these.
 const (
 	CategoryWallet  Category = "wallet"  // Exodus, Electrum
 	CategoryBrowser Category = "browser" // a Chromium-family profile for a browser that isn't installed
 	CategoryAWS     Category = "aws"     // a credentials backup next to ~/.aws/credentials
+	CategoryGCP     Category = "gcp"     // a Google Cloud service account key
+	CategoryAzure   Category = "azure"   // a copy of the Azure CLI's folder
 	CategorySSH     Category = "ssh"     // a private key with a non-default name
 	CategoryEnv     Category = "env"     // .env files in plausible project folders
 )
 
 // Categories lists every known category in catalog order.
 func Categories() []Category {
-	return []Category{CategoryWallet, CategoryBrowser, CategoryAWS, CategorySSH, CategoryEnv}
+	return []Category{CategoryWallet, CategoryBrowser, CategoryAWS, CategoryGCP, CategoryAzure, CategorySSH, CategoryEnv}
 }
 
 // Config is the whole configuration file.

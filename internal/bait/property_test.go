@@ -140,10 +140,16 @@ func TestEveryGeneratorMeetsTheContract(t *testing.T) {
 			}
 			n++
 			t.Run(d.Name, func(t *testing.T) {
-				for range pairs {
-					if probs := checkGenerator(d.Generate); len(probs) > 0 {
-						t.Fatalf("contract broken:\n  %s", strings.Join(probs, "\n  "))
-					}
+				// In parts that run at the same time: RSA keys are slow to make.
+				for part := range 5 {
+					t.Run(fmt.Sprint(part), func(t *testing.T) {
+						t.Parallel()
+						for range pairs / 5 {
+							if probs := checkGenerator(d.Generate); len(probs) > 0 {
+								t.Fatalf("contract broken:\n  %s", strings.Join(probs, "\n  "))
+							}
+						}
+					})
 				}
 			})
 		}
