@@ -93,7 +93,9 @@ func TestFirefoxReference(t *testing.T) {
 	}))
 	defer srv.Close()
 
-	cmd := exec.Command(bin, "--headless", "--marionette", "--remote-allow-system-access") //nolint:gosec // as above
+	cmd := exec.Command(bin, "--headless", "--marionette") //nolint:gosec // as above
+	// Lets the test use the login manager.
+	cmd.Env = append(os.Environ(), "MOZ_REMOTE_ALLOW_SYSTEM_ACCESS=1")
 	cmd.Stdout, cmd.Stderr = os.Stderr, os.Stderr
 	if err := cmd.Start(); err != nil {
 		t.Fatal(err)
