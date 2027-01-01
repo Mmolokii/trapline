@@ -1,7 +1,8 @@
 #!/usr/bin/env bash
 # Runs the `run:` steps of .github/workflows/ci.yml locally, in order, so CI
 # and local can't drift. Each `run:` in ci.yml must be a single line; a step
-# whose line ends in `# ci-only` is skipped here.
+# whose line ends in `# ci-only` is skipped here. A pass is recorded for the
+# commit (ci-record.sh), which open-pr.sh asks for.
 set -euo pipefail
 
 cd "$(dirname "$0")/.."
@@ -22,6 +23,7 @@ if [[ ${#steps[@]} -eq 0 ]]; then
   exit 1
 fi
 
+commit=$(scripts/ci-record.sh begin)
 ran=0
 for step in "${steps[@]}"; do
   if [[ "$step" == *"# ci-only" ]]; then
@@ -33,4 +35,5 @@ for step in "${steps[@]}"; do
   ran=$((ran + 1))
 done
 
+scripts/ci-record.sh end "$commit"
 echo "✓ ci-local passed every CI step ($ran run, $((${#steps[@]} - ran)) ci-only)"

@@ -16,3 +16,6 @@ coverage.out
 .env.*
 !.env.example
 .claude/settings.local.json
+
+# Claude Code's worktrees: copies of this repository
+.claude/worktrees/

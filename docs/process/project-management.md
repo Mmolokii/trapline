@@ -13,7 +13,7 @@ A solo project run the way a small team would run it, so the history is reviewab
 1. Write the issue with acceptance criteria before starting anything over 30 minutes.
 2. Branch: `feat/<issue>-slug`.
 3. Small conventional commits; `make ci` green before pushing.
-4. PR with the template filled in, real test output, risk and rollback.
+4. PR with the template filled in, real test output, risk and rollback. `scripts/open-pr.sh` opens it, and refuses if `make ci` hasn't passed for that commit. This catches mistakes; the required checks on GitHub stay the real gate.
 5. Merge when every check is green and `mergeStateStatus` is `CLEAN`. Squash only.
 6. Update `PROGRESS.md` in the PR that changes the status of a milestone.
 

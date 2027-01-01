@@ -37,6 +37,7 @@ make ci
 | Only the live test of waking a frozen process (sudo and Full Disk Access) | `make e2e-tamper` |
 | Validate GoReleaser config and build a snapshot | `make release-check` |
 | **The whole CI gate, locally** | `make ci` |
+| Open a PR, if `make ci` passed for this exact commit | `scripts/open-pr.sh <branch> --title … --body-file …` |
 
 `make ci` runs the exact `run:` lines of `.github/workflows/ci.yml`, in order (`scripts/ci-local.sh`). The only CI checks that can't run locally are CodeQL and dependency review, which need GitHub.
 
@@ -67,6 +68,7 @@ Test files: `*_test.go` (unit, no OS side effects, run everywhere), `*_darwin_te
 | No known vulnerable code paths | `make vuln`, `security.yml` |
 | Actions pinned to SHAs; no template injection; least-privilege tokens | `zizmor` (`security.yml`), `actionlint` |
 | CI and local run the same steps | `scripts/ci-local.sh` parses `ci.yml` |
+| `make ci` passed for the commit a PR is opened with | `scripts/open-pr.sh`; Claude Code can't run `gh pr create` directly (`.claude/settings.json`) |
 | Conventional PR titles; PRs close an issue | `pr-hygiene.yml` |
 | No direct pushes to `main`; required checks; squash only | Repository ruleset ([docs/branch-protection.md](docs/branch-protection.md)) |
 
@@ -99,6 +101,6 @@ These can't all be enforced by tooling. Breaking one is a bug, even if CI is gre
 
 1. Take an issue and create a branch: `feat/<issue>-slug`, `fix/…`, `docs/…`, `ci/…`, `chore/…`.
 2. Make small conventional commits (`feat(source): supervise eslogger with backoff`).
-3. Run `make ci` and make sure it passes.
-4. Open the PR with the template filled in: `Closes #<issue>`, how it was tested (real output), risk and rollback.
+3. Commit, then run `make ci` and make sure it passes. The pass is recorded for that commit, if nothing is uncommitted.
+4. Push the branch and open the PR with `scripts/open-pr.sh`, with the template filled in: `Closes #<issue>`, how it was tested (real output), risk and rollback.
 5. A PR is ready when every check is green **and** `gh pr view --json mergeStateStatus` says `CLEAN`.
