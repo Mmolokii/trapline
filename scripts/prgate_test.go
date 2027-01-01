@@ -199,7 +199,8 @@ func TestRecordCountsInOtherWorktrees(t *testing.T) {
 	r.ci()
 	wt := filepath.Join(t.TempDir(), "wt")
 	r.git("worktree", "add", "-q", "--detach", wt)
-	if out, ok := r.run("", filepath.Join(wt, "scripts/open-pr.sh"), branch); !ok {
+	r.dir = wt
+	if out, ok := r.open(branch); !ok {
 		t.Errorf("open-pr refused:\n%s", out)
 	}
 }
@@ -211,9 +212,19 @@ func TestOpenPRRefuses(t *testing.T) {
 	r.refuses("usage", "--title", "x")
 	r.refuses("can't be main", "main")
 	r.refuses("isn't on GitHub", "feat/2-other")
-	for _, a := range []string{"-H", "-Hother", "--head", "--head=other", "-R", "-Rx/y", "--repo", "--repo=x/y", "-B", "--base=other"} {
+	for _, a := range []string{"-H", "--head", "--head=other", "-R", "--repo", "--repo=x/y", "-B", "--base=other"} {
 		r.refuses("is set by this script", branch, "--title", "x", a, "other")
 	}
+	for _, a := range []string{"-Hother", "-dHother", "-Rx/y"} {
+		r.refuses("in full", branch, a)
+	}
+	// From elsewhere, gh would look at other files or another repository.
+	top := r.dir
+	r.dir = filepath.Join(top, "scripts")
+	if out, ok := r.run("", "./open-pr.sh", branch); ok || !strings.Contains(out, "top of the worktree") {
+		t.Errorf("open-pr from a subfolder: ok=%v\n%s", ok, out)
+	}
+	r.dir = top
 	r.write("new", "")
 	r.refuses("uncommitted", branch)
 }
@@ -249,6 +260,7 @@ func TestHook(t *testing.T) {
 		"gh pr \\\n  create":                        false,
 		"scripts/open-pr.sh feat/1-x --title 'a b'": true,
 		"gh pr view 3; gh issue create --title x":   true,
+		"git commit -m 'refuse gh pr create'":       false, // known: see pr-hook.sh
 		"gh pr list":                                true,
 		"gh pr merge 3 --squash":                    true,
 		"gh pr create \\":                           false,

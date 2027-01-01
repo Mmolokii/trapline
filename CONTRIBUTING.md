@@ -26,7 +26,7 @@ make ci
 2. Commit in small steps using [Conventional Commits](https://www.conventionalcommits.org/): `feat(bait): generate Electrum wallet decoys`. Scopes match package or area names (`source`, `detect`, `policy`, `respond`, `bait`, `audit`, `ipc`, `cli`, `daemon`, `docs`, `ci`).
 3. Add tests. Logic that doesn't need the OS gets unit tests that run anywhere. macOS-specific code sits behind an interface with a fake. A bug fix includes a test that failed before the fix.
 4. Update the docs the change affects (DESIGN, configuration, troubleshooting) and write an ADR for any decision someone might later ask "why?" about.
-5. Open a PR with the template filled in. The title is a conventional commit; it becomes the squash-merge message.
+5. Open a PR with the template filled in. From a clone of this repository, `scripts/open-pr.sh <branch>` opens it once `make ci` has passed for that commit. The title is a conventional commit; it becomes the squash-merge message.
 
 ## Adding a bait category (from M2)
 

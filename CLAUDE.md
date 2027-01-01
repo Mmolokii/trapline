@@ -10,7 +10,7 @@ AGENTS.md above has the rules. This is the order of work, and when to stop. What
 2. Write the test first where a mistake could harm someone's Mac or hide a detection. Put a few deliberate bugs in, and check that the tests catch them.
 3. Commit, then run `make ci`. It records the pass for that exact commit.
 4. Run the `reviewer` agent once. Fix what it says must be fixed, commit, and run `make ci` again.
-5. Push, and open the PR with `scripts/open-pr.sh <branch> --title … --body-file …`. It refuses without the record; `gh pr create` is blocked. Put the real output and the reviewer's result in the PR.
+5. Push, and open the PR with `scripts/open-pr.sh <branch> --title … --body-file …`. It refuses without the record; `gh pr create` is blocked. Put the real output and the reviewer's result in the PR, but nothing it marked **Private**.
 6. After later changes to the PR, run `make ci` again before you push.
 
 ## Stop and ask

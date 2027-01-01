@@ -5,10 +5,14 @@
 #   scripts/open-pr.sh <branch> --title "feat(x): ..." --body-file <file>
 #
 # The branch is named because a worktree can be at a commit without having the
-# branch checked out. Everything after it goes to `gh pr create`.
+# branch checked out. Everything after it goes to `gh pr create`. Run it from the
+# top of the worktree, so that gh looks at the same repository and files.
 set -euo pipefail
 
-cd "$(dirname "$0")/.."
+if [[ "$(cd "$(dirname "$0")/.." && pwd -P)" != "$(pwd -P)" ]]; then
+  echo "✗ run this from the top of the worktree: scripts/open-pr.sh" >&2
+  exit 2
+fi
 branch=${1:-}
 if [[ -z "$branch" || "$branch" == -* ]]; then
   echo "usage: open-pr.sh <branch> [options of gh pr create]" >&2
@@ -21,8 +25,13 @@ if [[ "$branch" == main ]]; then
 fi
 for arg in "$@"; do
   case "$arg" in
-    -H* | --head | --head=* | -B* | --base | --base=* | -R* | --repo | --repo=*)
+    -H | --head | --head=* | -B | --base | --base=* | -R | --repo | --repo=*)
       echo "✗ $arg is set by this script: the check is for this commit, on origin, into main" >&2
+      exit 2
+      ;;
+    -[!-]?*)
+      # Such as -dHother, which would open the PR for another branch.
+      echo "✗ $arg: write options out in full, such as --draft" >&2
       exit 2
       ;;
   esac
