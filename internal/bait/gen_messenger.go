@@ -38,6 +38,33 @@ func levelBatch(seq uint64, entries [][2]string) []byte {
 	return levelRecord(b)
 }
 
+// levelFiles is a LevelDB in dir, opened and last written at these times,
+// with every batch still in its log.
+func levelFiles(r *rand.Rand, dir string, opened, written time.Time, batches ...[][2]string) []File {
+	// File numbers and the sequence grow for as long as the app is used.
+	manifest := 2000 + r.Uint64N(200_000)
+	seq := manifest*20 + r.Uint64N(10_000)
+	edit := binary.AppendUvarint([]byte{2}, manifest+1)      // the log's number
+	edit = append(edit, 9, 0)                                // no earlier log
+	edit = binary.AppendUvarint(append(edit, 3), manifest+2) // the next file's number
+	edit = binary.AppendUvarint(append(edit, 4), seq)        // the last sequence before the log
+	versions := append(levelRecord(levelString([]byte{1}, "leveldb.BytewiseComparator")), levelRecord(edit)...)
+
+	var log []byte
+	for _, b := range batches {
+		log = append(log, levelBatch(seq+1, b)...)
+		seq += uint64(len(b))
+	}
+	after := func(ms int) time.Time {
+		return opened.Add(time.Duration(ms)*time.Millisecond + time.Duration(r.IntN(1_000_000)))
+	}
+	return []File{
+		{Path: dir + "CURRENT", Content: fmt.Appendf(nil, "MANIFEST-%06d\n", manifest), Mode: 0o600, ModTime: after(3)},
+		{Path: dir + fmt.Sprintf("MANIFEST-%06d", manifest), Content: versions, Mode: 0o600, ModTime: after(1)},
+		{Path: dir + fmt.Sprintf("%06d.log", manifest+1), Content: log, Mode: 0o600, ModTime: written},
+	}
+}
+
 // GenerateDiscordSession produces what holds a Discord login: the app's local
 // storage, a LevelDB with the account's token. The app encrypts the token with
 // a key from the login keychain; here it's random and decrypts to nothing.
@@ -72,28 +99,12 @@ func GenerateDiscordSession(r *rand.Rand, now time.Time) ([]File, error) {
 	meta = binary.AppendUvarint(append(meta, 2<<3), uint64(size))            //nolint:gosec // G115: small
 	entries = append(entries, [2]string{"META:" + origin, string(meta)})
 
-	// File numbers and the sequence grow for as long as the app is used.
-	manifest := 2000 + r.Uint64N(200_000)
-	seq := manifest*20 + r.Uint64N(10_000)
-	log := append(levelBatch(seq+1, [][2]string{{"VERSION", "1"}}), levelBatch(seq+2, entries)...)
-
-	edit := binary.AppendUvarint([]byte{2}, manifest+1)      // the log's number
-	edit = append(edit, 9, 0)                                // no earlier log
-	edit = binary.AppendUvarint(append(edit, 3), manifest+2) // the next file's number
-	edit = binary.AppendUvarint(append(edit, 4), seq)        // the last sequence before the log
-	versions := append(levelRecord(levelString([]byte{1}, "leveldb.BytewiseComparator")), levelRecord(edit)...)
-
 	settings := fmt.Sprintf("{\n  \"BACKGROUND_COLOR\": \"#202225\",\n  \"IS_MAXIMIZED\": false,\n  \"IS_MINIMIZED\": false,\n  \"WINDOW_BOUNDS\": {\n    \"x\": %d,\n    \"y\": %d,\n    \"width\": %d,\n    \"height\": %d\n  }\n}",
 		r.IntN(600), 25+r.IntN(300), 940+r.IntN(900), 500+r.IntN(600))
-	after := func(ms int) time.Time {
-		return opened.Add(time.Duration(ms)*time.Millisecond + time.Duration(r.IntN(1_000_000)))
-	}
-	return []File{
-		{Path: dir + "CURRENT", Content: fmt.Appendf(nil, "MANIFEST-%06d\n", manifest), Mode: 0o600, ModTime: after(3)},
-		{Path: dir + fmt.Sprintf("MANIFEST-%06d", manifest), Content: versions, Mode: 0o600, ModTime: after(1)},
-		{Path: dir + fmt.Sprintf("%06d.log", manifest+1), Content: log, Mode: 0o600, ModTime: closed},
-		{Path: "settings.json", Content: []byte(settings), Mode: 0o600, ModTime: closed.Add(time.Duration(20+r.IntN(900)) * time.Millisecond)},
-	}, nil
+	files := levelFiles(r, dir, opened, closed, [][2]string{{"VERSION", "1"}}, entries)
+	return append(files,
+		File{Path: "settings.json", Content: []byte(settings), Mode: 0o600, ModTime: closed.Add(time.Duration(20+r.IntN(900)) * time.Millisecond)},
+	), nil
 }
 
 // telegramVersions are some of Telegram Desktop's releases, as its files
