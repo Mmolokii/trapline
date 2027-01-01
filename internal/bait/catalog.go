@@ -73,7 +73,7 @@ type Category struct {
 	Decoys   []Decoy
 }
 
-// Catalog returns the MVP catalog (M2), in config.Categories() order.
+// Catalog returns the catalog, in config.Categories() order.
 //
 // Data directories and bundle IDs come from Homebrew's cask definitions
 // (their zap stanzas and preference-file names), checked 2026-11-30.
@@ -157,6 +157,26 @@ func Catalog() []Category {
 			Severity: SeverityFreeze,
 			Pick:     PickAll,
 			Decoys:   []Decoy{{Name: "aws-credentials", Roots: []string{".aws"}, Generate: GenerateAWSCredentials}},
+		},
+		{
+			Name:     config.CategoryGCP,
+			Summary:  "a Google Cloud service account key, never in gcloud's own folder",
+			Severity: SeverityFreeze,
+			Pick:     PickAll,
+			// Google's own guides keep keys here. Nothing reads it unless
+			// GOOGLE_APPLICATION_CREDENTIALS names the file.
+			Decoys: []Decoy{{Name: "gcp-service-account", Roots: []string{".gcp"}, Generate: GenerateGCPServiceAccount}},
+		},
+		{
+			Name:     config.CategoryAzure,
+			Summary:  "an old copy of the Azure CLI's folder, never ~/.azure itself",
+			Severity: SeverityFreeze,
+			Pick:     PickOne, // the folder's name differs between installs
+			Decoys: []Decoy{
+				{Name: "azure-bak", Roots: []string{".azure.bak"}, Generate: GenerateAzureCLI},
+				{Name: "azure-old", Roots: []string{".azure.old"}, Generate: GenerateAzureCLI},
+				{Name: "azure-backup", Roots: []string{".azure-backup"}, Generate: GenerateAzureCLI},
+			},
 		},
 		{
 			Name:     config.CategorySSH,

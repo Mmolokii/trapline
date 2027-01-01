@@ -41,7 +41,7 @@ mode: learning
 learning_days: 7
 freeze_scope: untrusted-ancestors
 baits:
-  categories: [wallet, browser, aws, ssh, env]
+  categories: [wallet, browser, aws, gcp, azure, ssh, env]
 sinks:
   redact_paths: true
   ntfy:
@@ -63,7 +63,7 @@ sinks:
 | `learning_days` | `7` | 1–90 | How long after install learning mode lasts before Trapline suggests switching to enforcing. Used from M6. Until then, `sudo trapline learning report` shows at any time which programs enforcing mode would freeze. |
 | `freeze_scope` | `untrusted-ancestors` | `process`, `untrusted-ancestors` | **process** freezes only the process that touched the bait. **untrusted-ancestors** also freezes its parents that are neither Apple platform binaries nor allowlisted, stopping at the first platform binary (your shell or Terminal is never frozen; for the same reason a stealer written as a shell script is noticed but usually not stopped, #126). Used from M4. |
 | `baits` | | | Settings for the bait engine. |
-| `baits.categories` | all five | `wallet`, `browser`, `aws`, `ssh`, `env`, each listed at most once and at least one in all | Which kinds of decoys to plant. Each category is still skipped wherever the safety rules forbid it ([ADR 0007](adr/0007-bait-safety-rules.md)): `wallet` and `browser` only for apps that aren't installed, and nothing ever overwrites a file. Used from M2. |
+| `baits.categories` | all seven | `wallet`, `browser`, `aws`, `gcp`, `azure`, `ssh`, `env`, each listed at most once and at least one in all | Which kinds of decoys to plant. Each category is still skipped wherever the safety rules forbid it ([ADR 0007](adr/0007-bait-safety-rules.md)): `wallet` and `browser` only for apps that aren't installed, and nothing ever overwrites a file. Used from M2. |
 | `sinks` | | | Services outside this Mac that alerts also go to. All are off until you give them a `url`. |
 | `sinks.redact_paths` | `true` | `true`, `false` | Replaces home folders with `~` and user names with `[user]` in what is sent. |
 | `sinks.ntfy` | | | A topic on [ntfy](https://ntfy.sh), for notifications on your phone. |
@@ -82,6 +82,8 @@ sinks:
 | `wallet` | Exodus and Electrum wallet folders, each only if that app isn't installed |
 | `browser` | A profile for a Chromium-family browser that isn't installed |
 | `aws` | A credentials backup next to `~/.aws/credentials` (such as `credentials.bak`), never the file the AWS CLI reads |
+| `gcp` | A Google Cloud service account key in `~/.gcp`, named as Google's console names it, never in `~/.config/gcloud`. The key is real but belongs to no account. A program that looks only in `~/.config/gcloud` won't touch it |
+| `azure` | An old copy of the Azure CLI's folder with a service principal's secret, in `~/.azure.bak`, `~/.azure.old` or `~/.azure-backup`, never `~/.azure`. A program that looks only in `~/.azure` won't touch it |
 | `ssh` | An ed25519 private key and its `.pub` with a non-default name in `~/.ssh` (such as `id_ed25519_work`), never one `ssh` offers automatically |
 | `env` | A `.env` file in a new project folder inside an existing `~/Developer`, `~/Projects`, `~/code`, `~/src`, `~/dev`, `~/workspace`, `~/repos`, `~/git` or `~/GitHub` (never under `~/Desktop` or `~/Documents`, which iCloud may sync); skipped if none exists |
 

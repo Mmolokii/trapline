@@ -1,6 +1,6 @@
 # Progress
 
-_Last updated: 2026-12-26_ · **Build mode** (no learner tasks)
+_Last updated: 2027-01-01_ · **Build mode** (no learner tasks)
 
 > Narrative status. The [Trapline board](https://github.com/users/Mmolokii/projects/6) and its issues are the system of record for individual pieces of work. The plan is [docs/BUILD_PROMPT.md](docs/BUILD_PROMPT.md).
 
@@ -17,7 +17,7 @@ _Last updated: 2026-12-26_ · **Build mode** (no learner tasks)
 | M5.5 · Dogfood week | ⚪ Not started |
 | M6 · Alerts and UX | 🟡 In progress |
 | M7 · Packaging and release | ⚪ Not started |
-| M8 · Hardening and v1.0 | ⚪ Not started |
+| M8 · Hardening and v1.0 | 🟡 In progress |
 
 ## M0 status (done)
 
@@ -181,6 +181,11 @@ M2's definition of done is met: five categories planted on a real Mac, remove le
   - **Found on the way.** Go's linker signs ad-hoc builds with the identifier `a.out`, so only the cdhash identifies a dev build. `codesign -dv` doesn't print the cdhash; `-dvvv` does. `cp -c` reads before cloning, so dedupe makes one incident.
   - **Not covered.** A Finder spacebar preview, which renders in `QuickLookUIService`, isn't recorded. The 24-hour measurement of who touches the bait folders moved to #89
 - **#89**: 24 hours of ordinary use on the author's Mac. One program touched a decoy: a Chromium-family browser read two files of the Opera profile, once. Enforcing mode would have frozen it ([results](docs/performance.md#who-touches-the-decoys-in-a-day-m3-89))
+
+## M8 status
+
+- **#148** (part of #49): decoys for Google Cloud (a service account key in `~/.gcp`) and Azure (an old copy of the CLI's folder). They can't go where those tools read, so a program that looks only there won't touch them. Not yet planted on a real Mac, nor watched for a day for other programs touching them
+- Left in #49: documents (password lists, backup codes, KeePass), and app data (Discord, Telegram, Firefox, MetaMask)
 
 ## M6 status
 
