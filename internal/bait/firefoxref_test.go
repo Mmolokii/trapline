@@ -138,6 +138,10 @@ func TestFirefoxReference(t *testing.T) {
 		t.Logf("%s (%v):\n%s", name, err, b)
 	}
 	profiles, _ := filepath.Glob(filepath.Join(root, "Profiles", "*"))
+	for _, p := range profiles {
+		b, err := os.ReadFile(filepath.Join(p, "times.json")) //nolint:gosec // as above
+		t.Logf("%s/times.json (%v): %q", filepath.Base(p), err, b)
+	}
 	t.Logf("profiles: %q\n%s", profiles, strings.Join(describeDirs(t, root), "\n"))
 	for _, p := range profiles {
 		b, err := os.ReadFile(filepath.Join(p, "logins.json")) //nolint:gosec // as above
