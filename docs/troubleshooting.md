@@ -70,7 +70,7 @@ A frozen app stays open but doesn't react. See what happened, and note the PID:
 sudo trapline logs --since 1h
 ```
 
-**Is it really a mistake?** Nothing on your Mac has a reason to open a decoy, except programs that read everything: backups, antivirus, search, sync tools and disk analysers. If a program you just downloaded did it, assume the worst: leave it frozen or kill it, and don't type passwords.
+**Is it really a mistake?** You may have opened a decoy yourself: three are in `~/Downloads` (`Chrome Passwords.csv`, `github-recovery-codes.txt` and `Passwords.kdbx`), where opening one only raises an alert. Apart from that, nothing on your Mac has a reason to open a decoy, except programs that read everything: backups, antivirus, search, sync tools and disk analysers. If a program you just downloaded did it, assume the worst: leave it frozen or kill it, and don't type passwords.
 
 **To get the program back**, there is no `trapline resume` yet ([#33](https://github.com/Mmolokii/trapline/issues/33)). Until then, end it and open it again. **You lose what wasn't saved in it.** First check that the PID is still that program:
 

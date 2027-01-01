@@ -185,7 +185,8 @@ M2's definition of done is met: five categories planted on a real Mac, remove le
 ## M8 status
 
 - **#148** (part of #49): decoys for Google Cloud (a service account key in `~/.gcp`) and Azure (an old copy of the CLI's folder). They can't go where those tools read, so a program that looks only there won't touch them. Not yet planted on a real Mac, nor watched for a day for other programs touching them
-- Left in #49: documents (password lists, backup codes, KeePass), and app data (Discord, Telegram, Firefox, MetaMask)
+- **#150** (part of #49): documents in `~/Downloads`: a Chrome password export, GitHub recovery codes and a KeePass database. They raise an alert and never freeze, because people open such files themselves. Not yet planted on a real Mac
+- Left in #49: app data (Discord, Telegram, Firefox, MetaMask)
 
 ## M6 status
 
