@@ -17,6 +17,14 @@ A solo project run the way a small team would run it, so the history is reviewab
 5. Merge when every check is green and `mergeStateStatus` is `CLEAN`. Squash only.
 6. Update `PROGRESS.md` in the PR that changes the status of a milestone.
 
+### While the author is away
+
+An agent may work alone when the author says so ("continue overnight"). The rules are in [the `unattended` skill](../../.claude/skills/unattended/SKILL.md), and the limits and the merge policy in `scripts/unattended.sh`:
+
+- It takes only issues that the author labelled `ready`. `hold` on an issue or PR stops work on it.
+- A run ends after 8 hours, 3 new PRs or 2 merges.
+- It merges nothing unless the author turned that on for the run. Then it may merge changes to the ordinary docs the script lists, and fixes inside an existing decoy's generator and its tests. Everything else waits for the author.
+
 ## 3. Definition of Done
 
 A change is done when:
@@ -28,4 +36,4 @@ A change is done when:
 
 ## 4. Labels
 
-Defined in [`.github/labels.json`](../../.github/labels.json) and synced by `labels.yml`. `security-sensitive` means the PR must tick the safety section of the template. `needs-adr` blocks merge until the ADR lands.
+Defined in [`.github/labels.json`](../../.github/labels.json) and synced by `labels.yml`. `security-sensitive` means the PR must tick the safety section of the template. `needs-adr` blocks merge until the ADR lands. Only the author puts `ready` on an issue or takes `hold` off.

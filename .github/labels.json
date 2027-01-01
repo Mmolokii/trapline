@@ -6,6 +6,8 @@
     { "name": "security-sensitive", "color": "b60205", "description": "Runs as root, touches user files or acts on processes: needs the safety checklist" },
     { "name": "needs-adr", "color": "fbca04", "description": "A decision that needs an ADR before merge" },
     { "name": "no-issue", "color": "cfd3d7", "description": "PR that doesn't need a linked issue (trivial fix)" },
+    { "name": "ready", "color": "0E8A16", "description": "Approved by the author for unattended work" },
+    { "name": "hold", "color": "b60205", "description": "Stop: no work on this, and no merge, until the author removes it" },
     { "name": "area:source", "color": "5319e7", "description": "Event source (eslogger, replay)" },
     { "name": "area:detect", "color": "5319e7", "description": "Matcher and enrichment" },
     { "name": "area:policy", "color": "5319e7", "description": "Modes, severities, allowlist" },
