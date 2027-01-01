@@ -1,6 +1,8 @@
 """Says how far a simulated stealer got and what Trapline did about it (#38).
 
 e2e_stealer_report.py <name> <pid> <trial folder>   prints one JSON line
+e2e_stealer_report.py --noticed <trial folder>      succeeds if the log has a
+                                                    detection of this trial
 e2e_stealer_report.py --check <results>             prints a table and
                                                     fails if a rule is broken
 """
@@ -29,18 +31,29 @@ def when(text):
     return datetime.datetime.fromisoformat(text).timestamp()
 
 
-def trial(name, pid, folder):
-    steps = {s: os.stat(p).st_mtime for s in STEPS if os.path.exists(p := os.path.join(folder, "steps", s))}
-    start = steps["start"]
-    ms = lambda t: round((t - start) * 1000, 1)
+def read_steps(folder):
+    return {s: os.stat(p).st_mtime for s in STEPS if os.path.exists(p := os.path.join(folder, "steps", s))}
+
+
+def read_log(folder, start):
+    """The detections since start, and the actions that belong to them. An
+    action's own time isn't enough: it can come after the next trial began."""
     records = []
     with open(os.path.join(folder, "audit.jsonl")) as f:
         for line in f:
-            r = json.loads(line)
-            if when(r["time"]) >= start:
-                records.append(r)
-    detections = [r for r in records if r["kind"] == "detection" and r["decision"]["action"] != "observe"]
-    actions = [r for r in records if r["kind"] == "action"]
+            records.append(json.loads(line))
+    detections = [r for r in records if r["kind"] == "detection" and r["decision"]["action"] != "observe" and when(r["time"]) >= start]
+    ids = {r["id"] for r in detections}
+    return detections, [r for r in records if r["kind"] == "action" and r["id"] in ids]
+
+
+def trial(name, pid, folder):
+    steps = read_steps(folder)
+    start = steps["start"]
+    ms = lambda t: round((t - start) * 1000, 1)
+    detections, actions = read_log(folder, start)
+    with open(os.path.join(folder, "waited")) as f:
+        waited = int(f.read())
     own = [r for r in actions if r["process"]["pid"] == pid and r["action"]["status"] == "done"]
     stolen = 0
     archive = os.path.join(folder, "uploaded.zip")
@@ -57,6 +70,7 @@ def trial(name, pid, folder):
         "by": sorted({r["process"]["signing_id"] for r in detections}),
         "actions": sorted({f'{r["action"]["type"]} {r["process"]["signing_id"]}: {r["action"]["status"]} {r["action"].get("reason", "")}'.strip() for r in actions}),
         "stealer_frozen_ms": ms(when(own[0]["time"])) if own else None,
+        "waited_s": waited,
         "files_copied": copied,
         "files_uploaded": stolen,
     }
@@ -82,12 +96,12 @@ def broken(r):
 def check(path):
     with open(path) as f:
         rows = [json.loads(line) for line in f]
-    print(f'{"trial":24}{"reached":>11}{"zip at":>10}{"1st touch":>11}{"frozen":>9}{"copied":>8}{"uploaded":>10}  (times in ms since it started)')
+    print(f'{"trial":24}{"reached":>11}{"zip at":>10}{"1st touch":>11}{"frozen":>9}{"copied":>8}{"uploaded":>10}{"waited":>8}  (waited: seconds for the log; other times in ms since it started)')
     failures = [] if len(rows) == TRIALS else [f"{len(rows)} trials, not {TRIALS}"]
     for r in rows:
         cells = [r["steps_ms"].get("zip-start"), r["first_touch_ms"], r["stealer_frozen_ms"]]
         zip_at, touch, frozen = ("-" if c is None else c for c in cells)
-        print(f'{r["trial"]:24}{r["reached"]:>11}{zip_at:>10}{touch:>11}{frozen:>9}{r["files_copied"]:>8}{r["files_uploaded"]:>10}')
+        print(f'{r["trial"]:24}{r["reached"]:>11}{zip_at:>10}{touch:>11}{frozen:>9}{r["files_copied"]:>8}{r["files_uploaded"]:>10}{r["waited_s"]:>8}')
         failures += [f'{r["trial"]}: {why}' for why in broken(r)]
     for f in failures:
         print("FAILED:", f)
@@ -97,5 +111,7 @@ def check(path):
 if __name__ == "__main__":
     if sys.argv[1] == "--check":
         sys.exit(check(sys.argv[2]))
+    elif sys.argv[1] == "--noticed":
+        sys.exit(0 if read_log(sys.argv[2], read_steps(sys.argv[2])["start"])[0] else 1)
     else:
         print(json.dumps(trial(sys.argv[1], int(sys.argv[2]), sys.argv[3])))
