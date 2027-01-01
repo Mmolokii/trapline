@@ -62,18 +62,19 @@ type Category string
 
 // The categories. The bait catalog (#14) must define exactly these.
 const (
-	CategoryWallet  Category = "wallet"  // Exodus, Electrum
-	CategoryBrowser Category = "browser" // a Chromium-family profile for a browser that isn't installed
-	CategoryAWS     Category = "aws"     // a credentials backup next to ~/.aws/credentials
-	CategoryGCP     Category = "gcp"     // a Google Cloud service account key
-	CategoryAzure   Category = "azure"   // a copy of the Azure CLI's folder
-	CategorySSH     Category = "ssh"     // a private key with a non-default name
-	CategoryEnv     Category = "env"     // .env files in plausible project folders
+	CategoryWallet    Category = "wallet"    // Exodus, Electrum
+	CategoryBrowser   Category = "browser"   // a Chromium-family profile for a browser that isn't installed
+	CategoryAWS       Category = "aws"       // a credentials backup next to ~/.aws/credentials
+	CategoryGCP       Category = "gcp"       // a Google Cloud service account key
+	CategoryAzure     Category = "azure"     // a copy of the Azure CLI's folder
+	CategorySSH       Category = "ssh"       // a private key with a non-default name
+	CategoryEnv       Category = "env"       // .env files in plausible project folders
+	CategoryDocuments Category = "documents" // password lists and the like in ~/Downloads
 )
 
 // Categories lists every known category in catalog order.
 func Categories() []Category {
-	return []Category{CategoryWallet, CategoryBrowser, CategoryAWS, CategoryGCP, CategoryAzure, CategorySSH, CategoryEnv}
+	return []Category{CategoryWallet, CategoryBrowser, CategoryAWS, CategoryGCP, CategoryAzure, CategorySSH, CategoryEnv, CategoryDocuments}
 }
 
 // Config is the whole configuration file.

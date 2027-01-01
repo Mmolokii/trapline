@@ -203,5 +203,19 @@ func Catalog() []Category {
 				Generate:      GenerateDotenv,
 			}},
 		},
+		{
+			Name:    config.CategoryDocuments,
+			Summary: "saved passwords, recovery codes and a KeePass database in Downloads",
+			// Alert, not freeze: people see these files and may open one
+			// themselves, with any app they have.
+			Severity: SeverityAlert,
+			Pick:     PickAll,
+			// Not ~/Desktop or ~/Documents, for the reason given for dotenv.
+			Decoys: []Decoy{
+				{Name: "password-export", Roots: []string{"Downloads"}, RootMustExist: true, Generate: GeneratePasswordExport},
+				{Name: "recovery-codes", Roots: []string{"Downloads"}, RootMustExist: true, Generate: GenerateRecoveryCodes},
+				{Name: "keepass", Roots: []string{"Downloads"}, RootMustExist: true, Generate: GenerateKeePass},
+			},
+		},
 	}
 }
