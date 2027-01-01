@@ -70,6 +70,9 @@ def trial(name, pid, folder):
         "by": sorted({r["process"]["signing_id"] for r in detections}),
         "actions": sorted({f'{r["action"]["type"]} {r["process"]["signing_id"]}: {r["action"]["status"]} {r["action"].get("reason", "")}'.strip() for r in actions}),
         "stealer_frozen_ms": ms(when(own[0]["time"])) if own else None,
+        "delivery_ms": own[0]["action"].get("delivery_ms") if own else None,
+        "act_ms": own[0]["action"].get("act_ms") if own else None,
+        "latency_ms": own[0]["action"]["latency_ms"] if own else None,
         "waited_s": waited,
         "files_copied": copied,
         "files_uploaded": stolen,
@@ -96,13 +99,19 @@ def broken(r):
 def check(path):
     with open(path) as f:
         rows = [json.loads(line) for line in f]
-    print(f'{"trial":24}{"reached":>11}{"zip at":>10}{"1st touch":>11}{"frozen":>9}{"copied":>8}{"uploaded":>10}{"waited":>8}  (waited: seconds for the log; other times in ms since it started)')
+    print(f'{"trial":24}{"reached":>11}{"zip at":>10}{"1st touch":>11}{"frozen":>9}{"copied":>8}{"uploaded":>10}{"waited":>8}{"delivery":>10}{"deciding":>10}{"freezing":>10}')
     failures = [] if len(rows) == TRIALS else [f"{len(rows)} trials, not {TRIALS}"]
     for r in rows:
         cells = [r["steps_ms"].get("zip-start"), r["first_touch_ms"], r["stealer_frozen_ms"]]
-        zip_at, touch, frozen = ("-" if c is None else c for c in cells)
-        print(f'{r["trial"]:24}{r["reached"]:>11}{zip_at:>10}{touch:>11}{frozen:>9}{r["files_copied"]:>8}{r["files_uploaded"]:>10}{r["waited_s"]:>8}')
+        # How long the freeze took, from the touch that caused it.
+        delivery, act, latency = r["delivery_ms"], r["act_ms"], r["latency_ms"]
+        known = None not in (delivery, act, latency)
+        cells += [delivery, round(latency - delivery - act, 1) if known else None, act]
+        zip_at, touch, frozen, delivery, deciding, act = ("-" if c is None else c for c in cells)
+        print(f'{r["trial"]:24}{r["reached"]:>11}{zip_at:>10}{touch:>11}{frozen:>9}{r["files_copied"]:>8}{r["files_uploaded"]:>10}{r["waited_s"]:>8}{delivery:>10}{deciding:>10}{act:>10}')
         failures += [f'{r["trial"]}: {why}' for why in broken(r)]
+    print("zip at, 1st touch, frozen: ms since it started. waited: seconds for the log.")
+    print("delivery, deciding, freezing: ms from the touch to the freeze, in three parts.")
     for f in failures:
         print("FAILED:", f)
     return 1 if failures else 0

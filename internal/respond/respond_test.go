@@ -171,6 +171,29 @@ func TestFreezeResumeKill(t *testing.T) {
 	want(t, r.Kill(p), "kill", StatusExited, "")
 }
 
+// TestTimesTheFreeze: Began comes after the wait for another action and
+// before the freeze.
+func TestTimesTheFreeze(t *testing.T) {
+	p := evil(42)
+	r, f, _ := setup(p)
+	f.onSuspend = func(int) { time.Sleep(20 * time.Millisecond) }
+	// Real time: synctest's clock stands still while a mutex is waited for.
+	r.mu.Lock()
+	var released time.Time
+	go func() {
+		time.Sleep(50 * time.Millisecond)
+		released = time.Now()
+		r.mu.Unlock()
+	}()
+	o := r.Freeze(p)
+	if o.Began.Before(released) || o.At.Sub(o.Began) < 20*time.Millisecond {
+		t.Errorf("released %v, began %v, done %v", released, o.Began, o.At)
+	}
+	if o := r.Resume(p); !o.Began.IsZero() {
+		t.Errorf("resume began %v", o.Began)
+	}
+}
+
 // TestNeverActsOnAnotherProcess: the PID was reused, or the process exited
 // (ADR 0003). Nothing may be done, and it must be logged.
 func TestNeverActsOnAnotherProcess(t *testing.T) {
