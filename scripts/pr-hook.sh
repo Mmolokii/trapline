@@ -11,7 +11,7 @@ input=$(cat)
 # If the input can't be read as expected, look at all of it.
 command=$(jq -er '.tool_input.command' <<<"$input" 2>/dev/null) || command=$input
 # Join continued lines. grep then looks at each line.
-lines=$(sed -e ':a' -e '/\\$/{N;s/\\\n/ /;ba' -e '}' <<<"$command")
+lines=${command//$'\\\n'/ }
 options='(-[^[:space:]]+[[:space:]]+([^-[:space:]][^[:space:]]*[[:space:]]+)?)*'
 if grep -Eq "(^|[^[:alnum:]_.-])gh[[:space:]]+${options}pr[[:space:]]+${options}(create|new)([^[:alnum:]_-]|\$)" <<<"$lines"; then
   echo "Open pull requests with scripts/open-pr.sh <branch> [options]: it checks that make ci passed for this exact commit." >&2

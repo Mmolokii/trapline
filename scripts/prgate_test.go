@@ -251,6 +251,7 @@ func TestHook(t *testing.T) {
 		"gh pr view 3; gh issue create --title x":   true,
 		"gh pr list":                                true,
 		"gh pr merge 3 --squash":                    true,
+		"gh pr create \\":                           false,
 		"url=$(gh pr create)":                       false,
 		"GH_PAGER= gh pr create":                    false,
 		"gh --repo=a/b pr create":                   false,
