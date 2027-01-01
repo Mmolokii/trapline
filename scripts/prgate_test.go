@@ -30,42 +30,42 @@ func newRepo(t *testing.T, step string) *repo {
 		if err != nil {
 			t.Fatal(err)
 		}
-		r.write(filepath.Join("scripts", name), string(b), 0o755)
+		r.write(filepath.Join("scripts", name), string(b))
 	}
-	r.write(".github/workflows/ci.yml", "steps:\n  - name: x\n    run: "+step+"\n", 0o644)
-	r.write(".gitignore", "/ignored\n", 0o644)
+	r.write(".github/workflows/ci.yml", "steps:\n  - name: x\n    run: "+step+"\n")
+	r.write(".gitignore", "/ignored\n")
 	if err := os.WriteFile(filepath.Join(r.bin, "gh"), []byte("#!/bin/sh\necho \"GH $*\"\n"), 0o755); err != nil {
 		t.Fatal(err)
 	}
-	r.must("git", "init", "-q", "-b", branch)
+	r.git("init", "-q", "-b", branch)
 	r.commit()
 	remote := t.TempDir()
-	r.must("git", "init", "-q", "--bare", remote)
-	r.must("git", "remote", "add", "origin", remote)
+	r.git("init", "-q", "--bare", remote)
+	r.git("remote", "add", "origin", remote)
 	r.push()
 	return r
 }
 
-func (r *repo) write(name, content string, mode os.FileMode) {
+func (r *repo) write(name, content string) {
 	r.t.Helper()
 	p := filepath.Join(r.dir, name)
 	if err := os.MkdirAll(filepath.Dir(p), 0o755); err != nil {
 		r.t.Fatal(err)
 	}
-	if err := os.WriteFile(p, []byte(content), mode); err != nil {
+	if err := os.WriteFile(p, []byte(content), 0o755); err != nil {
 		r.t.Fatal(err)
 	}
 }
 
 func (r *repo) commit() {
 	r.t.Helper()
-	r.must("git", "add", "-A")
-	r.must("git", "commit", "-q", "--allow-empty", "-m", "x")
+	r.git("add", "-A")
+	r.git("commit", "-q", "--allow-empty", "-m", "x")
 }
 
 func (r *repo) push() {
 	r.t.Helper()
-	r.must("git", "push", "-q", "origin", "HEAD:refs/heads/"+branch)
+	r.git("push", "-q", "origin", "HEAD:refs/heads/"+branch)
 }
 
 // run returns the combined output and whether the command succeeded.
@@ -85,10 +85,10 @@ func (r *repo) run(stdin, name string, args ...string) (string, bool) {
 	return string(out), err == nil
 }
 
-func (r *repo) must(name string, args ...string) {
+func (r *repo) git(args ...string) {
 	r.t.Helper()
-	if out, ok := r.run("", name, args...); !ok {
-		r.t.Fatalf("%s %v failed:\n%s", name, args, out)
+	if out, ok := r.run("", "git", args...); !ok {
+		r.t.Fatalf("git %v failed:\n%s", args, out)
 	}
 }
 
@@ -130,13 +130,14 @@ func TestNoRecord(t *testing.T) {
 		pass       bool
 	}{
 		{"a step fails", "false", func(*repo) {}, false},
-		{"a changed file", "true", func(r *repo) { r.write(".gitignore", "", 0o644) }, true},
-		{"a staged file", "true", func(r *repo) { r.write("new", "", 0o644); r.must("git", "add", "new") }, true},
-		{"an untracked file", "true", func(r *repo) { r.write("new", "", 0o644) }, true},
+		{"a changed file", "true", func(r *repo) { r.write(".gitignore", "") }, true},
+		{"a staged file", "true", func(r *repo) { r.write("new", ""); r.git("add", "new") }, true},
+		{"an untracked file", "true", func(r *repo) { r.write("new", "") }, true},
 		{"an untracked file that git is told not to show", "true", func(r *repo) {
-			r.must("git", "config", "status.showUntrackedFiles", "no")
-			r.write("new", "", 0o644)
+			r.git("config", "status.showUntrackedFiles", "no")
+			r.write("new", "")
 		}, true},
+		{"a step removes the untracked file it ran with", "rm new", func(r *repo) { r.write("new", "") }, true},
 		{"a step leaves a file", "touch new", func(*repo) {}, true},
 		{"the commit changes during the run", "git commit -q --allow-empty -m y", func(*repo) {}, true},
 	} {
@@ -161,7 +162,7 @@ func TestNoRecord(t *testing.T) {
 func TestCommitDuringTheRunRecordsNeither(t *testing.T) {
 	r := newRepo(t, "git commit -q --allow-empty -m y")
 	r.ci()
-	r.must("git", "reset", "-q", "--hard", "HEAD~1")
+	r.git("reset", "-q", "--hard", "HEAD~1")
 	if out, ok := r.run("", "scripts/ci-record.sh", "check"); ok {
 		t.Errorf("the first commit has a record:\n%s", out)
 	}
@@ -178,7 +179,7 @@ func TestIgnoredFileDoesNotMatter(t *testing.T) {
 func TestLaterFailureRemovesTheRecord(t *testing.T) {
 	r := newRepo(t, "test ! -e ignored")
 	r.ci()
-	r.write("ignored", "", 0o644)
+	r.write("ignored", "")
 	if out, ok := r.ci(); ok {
 		t.Fatalf("ci-local passed:\n%s", out)
 	}
@@ -197,7 +198,7 @@ func TestRecordCountsInOtherWorktrees(t *testing.T) {
 	r := newRepo(t, "true")
 	r.ci()
 	wt := filepath.Join(t.TempDir(), "wt")
-	r.must("git", "worktree", "add", "-q", "--detach", wt)
+	r.git("worktree", "add", "-q", "--detach", wt)
 	if out, ok := r.run("", filepath.Join(wt, "scripts/open-pr.sh"), branch); !ok {
 		t.Errorf("open-pr refused:\n%s", out)
 	}
@@ -213,7 +214,7 @@ func TestOpenPRRefuses(t *testing.T) {
 	for _, a := range []string{"-H", "-Hother", "--head", "--head=other", "-R", "-Rx/y", "--repo", "--repo=x/y", "-B", "--base=other"} {
 		r.refuses("is set by this script", branch, "--title", "x", a, "other")
 	}
-	r.write("new", "", 0o644)
+	r.write("new", "")
 	r.refuses("uncommitted", branch)
 }
 
@@ -250,7 +251,7 @@ func TestHook(t *testing.T) {
 		"gh pr view 3; gh issue create --title x":   true,
 		"gh pr list":                                true,
 		"gh pr merge 3 --squash":                    true,
-		"url=$(gh pr create --fill)":                false,
+		"url=$(gh pr create)":                       false,
 		"GH_PAGER= gh pr create":                    false,
 		"gh --repo=a/b pr create":                   false,
 		"gh pr edit 5 --add-label new":              true,
