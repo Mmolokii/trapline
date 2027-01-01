@@ -19,7 +19,7 @@ func TestDefault(t *testing.T) {
 		Mode:         ModeLearning,
 		LearningDays: 7,
 		FreezeScope:  FreezeUntrustedAncestors,
-		Baits:        Baits{Categories: []Category{CategoryWallet, CategoryBrowser, CategoryMessenger, CategoryAWS, CategoryGCP, CategoryAzure, CategorySSH, CategoryEnv, CategoryDocuments}},
+		Baits:        Baits{Categories: []Category{CategoryWallet, CategoryBrowser, CategoryFirefox, CategoryMessenger, CategoryAWS, CategoryGCP, CategoryAzure, CategorySSH, CategoryEnv, CategoryDocuments}},
 		Sinks:        Sinks{RedactPaths: true},
 	}
 	if !reflect.DeepEqual(c, want) {

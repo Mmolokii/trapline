@@ -64,6 +64,7 @@ type Category string
 const (
 	CategoryWallet    Category = "wallet"    // Exodus, Electrum
 	CategoryBrowser   Category = "browser"   // a Chromium-family profile for a browser that isn't installed
+	CategoryFirefox   Category = "firefox"   // a Firefox profile, if Firefox isn't installed
 	CategoryMessenger Category = "messenger" // Discord and Telegram sessions, for apps that aren't installed
 	CategoryAWS       Category = "aws"       // a credentials backup next to ~/.aws/credentials
 	CategoryGCP       Category = "gcp"       // a Google Cloud service account key
@@ -75,7 +76,7 @@ const (
 
 // Categories lists every known category in catalog order.
 func Categories() []Category {
-	return []Category{CategoryWallet, CategoryBrowser, CategoryMessenger, CategoryAWS, CategoryGCP, CategoryAzure, CategorySSH, CategoryEnv, CategoryDocuments}
+	return []Category{CategoryWallet, CategoryBrowser, CategoryFirefox, CategoryMessenger, CategoryAWS, CategoryGCP, CategoryAzure, CategorySSH, CategoryEnv, CategoryDocuments}
 }
 
 // Config is the whole configuration file.
