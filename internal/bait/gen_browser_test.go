@@ -281,9 +281,9 @@ func TestChromiumLocalState(t *testing.T) {
 
 func TestChromiumProfileFiles(t *testing.T) {
 	_, files := generatedProfile(t)
-	want := []string{"Local State", "Default/Login Data", "Default/Cookies", "Default/Web Data"}
-	if len(files) != len(want) {
-		t.Errorf("%d files, want %d", len(files), len(want))
+	want := []string{"Local State", "Default/Login Data", "Default/Cookies", "Default/Web Data", metaMaskDir + "/CURRENT"}
+	if len(files) != len(want)+2 { // and the LevelDB's manifest and log, which have numbers
+		t.Errorf("%d files, want %d", len(files), len(want)+2)
 	}
 	for _, p := range want {
 		if _, ok := files[p]; !ok {

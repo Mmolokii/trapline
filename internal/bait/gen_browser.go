@@ -340,7 +340,7 @@ func uuid(r *rand.Rand) string {
 
 // GenerateChromiumProfile produces a Chromium-family browser's user data
 // directory: Local State and the Default profile's Login Data, Cookies and
-// Web Data. Files are 0600, as Chrome writes them; the planner creates the
+// Web Data, and the MetaMask extension's storage. Files are 0600, as Chrome writes them; the planner creates the
 // directories 0700.
 //
 // Known gaps: the empty -journal files Chrome leaves beside each database
@@ -353,7 +353,8 @@ func GenerateChromiumProfile(r *rand.Rand, now time.Time) ([]File, error) {
 	for _, p := range paths {
 		mtimes[p] = Backdate(r, now, MinAge, MaxAge)
 	}
-	earliest := mtimes[paths[0]]
+	wallet := Backdate(r, now, MinAge, MaxAge-time.Hour)
+	earliest := wallet
 	for _, t := range mtimes {
 		if t.Before(earliest) {
 			earliest = t
@@ -382,5 +383,9 @@ func GenerateChromiumProfile(r *rand.Rand, now time.Time) ([]File, error) {
 		}
 		files = append(files, File{Path: p, Content: b, Mode: 0o600, ModTime: mtimes[p]})
 	}
-	return files, nil
+	extension, err := metaMaskStorage(r, wallet)
+	if err != nil {
+		return nil, fmt.Errorf("MetaMask: %w", err)
+	}
+	return append(files, extension...), nil
 }
