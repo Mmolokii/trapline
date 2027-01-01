@@ -35,5 +35,7 @@ jobs:
           go-version-file: go.mod
           cache: false
 
-      - name: Where does eslogger's output wait? (#155)
-        run: ./scripts/e2e-stealer.sh
+      - name: Does eslogger keep up better without close events? (#155)
+        env:
+          EVENTS: open close rename unlink link clone copyfile exchangedata truncate signal proc_suspend_resume
+        run: ./scripts/diag-compare.sh
