@@ -176,10 +176,14 @@ func TestPolicy(t *testing.T) {
 	}
 	cases := []change{
 		{"a decoy's content", edit(gen, strings.Replace(generator, `"1"`, `"2"`, 1)), ""},
-		{"a test line added", edit(genTest, "one\ntwo\nthree\n"), ""},
+		{"a test added at the end", edit(genTest, "one\ntwo\nthree\n"), ""},
 		{"a test line changed", edit(genTest, "one\n2\n"), "test"},
 		{"a test line removed", edit(genTest, "one\n"), "test"},
-		{"a test that is skipped", edit(genTest, "one\ntwo\nt.Skip()\n"), "test"},
+		{"a test that is skipped", edit(genTest, "one\nt.Skip()\ntwo\n"), "test"},
+		{"tests in a comment", edit(genTest, "one\n/*\ntwo\n*/\n"), "test"},
+		{"a line in the middle and a test at the end", edit(genTest, "one\nreturn\ntwo\nthree\n"), "test"},
+		{"TestMain", edit(genTest, "one\ntwo\nfunc TestMain(m *testing.M) {}\n"), "test"},
+		{"a test file git calls binary", edit(genTest, "one\ntwo\n\x00\n"), "test"},
 		{"a test that isn't built", edit(genTest, "//go:build x\none\ntwo\n"), "test"},
 		{"a new generator", edit("internal/bait/gen_y.go", "x\n"), "gen_y.go"},
 		{"a new doc", edit("docs/new.md", "x\n"), "docs/new.md"},
@@ -220,6 +224,7 @@ func TestPolicy(t *testing.T) {
 			n := newNight(t)
 			tc.change(n)
 			n.ready()
+			n.must("start")
 			out, ok := n.un("decide", "7")
 			if ok != (tc.why == "") {
 				t.Errorf("may merge: %v\n%s", ok, out)
@@ -244,6 +249,7 @@ func TestRefusesMerge(t *testing.T) {
 	}{
 		{"held PR", func(n *night) { n.pr["labels"] = []any{label("hold")} }, "hold"},
 		{"held issue", func(n *night) { n.issue["labels"] = []any{label("ready"), label("hold")} }, "hold"},
+		{"closed issue", func(n *night) { n.issue["state"] = "CLOSED" }, "issue 5 is CLOSED"},
 		{"issue isn't ready", func(n *night) { n.issue["labels"] = []any{label("already")} }, "ready"},
 		{"no issue", func(n *night) { n.pr["closingIssuesReferences"] = []any{} }, "no issue"},
 		{"checks running", func(n *night) { n.pr["mergeStateStatus"] = "BLOCKED" }, "BLOCKED"},
@@ -270,6 +276,10 @@ func TestRefusesMerge(t *testing.T) {
 			sha := n.ready()
 			n.must("start", "--merge")
 			n.refusesMerge(tc.why, sha)
+			// What decide says is what the author reads when merging is off.
+			if out, ok := n.un("decide", "7"); ok || !strings.Contains(out, tc.why) {
+				t.Errorf("decide: ok=%v, want %q in:\n%s", ok, tc.why, out)
+			}
 		})
 	}
 }

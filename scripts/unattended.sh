@@ -4,7 +4,7 @@
 #
 #   unattended.sh start [--merge]    starts a run; merging is off without --merge
 #   unattended.sh check              what is left. Fails when the run must stop
-#   unattended.sh decide <pr>        says whether the policy would let it merge
+#   unattended.sh decide <pr>        says whether merge would do it, if merging is on
 #   unattended.sh merge <pr> <sha>   merges it at that commit, if all of it allows
 #   unattended.sh stop               ends the run
 #
@@ -67,9 +67,20 @@ policy_from_main() {
     die "scripts/unattended.sh here isn't the one on main. Switch to origin/main first"
 }
 
+# Succeeds if the only change to test file $1 is lines added at its end. Lines
+# added elsewhere can switch off a test that is there, and so can TestMain.
+appended() {
+  local base old diff
+  base=$(git merge-base origin/main "$sha") || return 1
+  old=$(git show "$base:$1" | wc -l) || return 1
+  diff=$(git diff --no-ext-diff --no-textconv --no-color -U0 "$base" "$sha" -- "$1") || return 1
+  [[ "$(grep '^@@' <<<"$diff")" =~ ^@@\ -$((old)),0\ [^$'\n']*$ ]] || return 1
+  ! grep -Eq '^\+func[[:space:]]+(TestMain|init)\b' <<<"$diff"
+}
+
 # Adds every reason not to merge PR $1 to reasons, and sets sha.
 judge() {
-  local pr issues number labels diff meta file lines
+  local pr issues number state labels diff meta file
   pr=$(gh pr view "$1" --json state,isDraft,baseRefName,isCrossRepository,headRefName,headRefOid,mergeStateStatus,labels,closingIssuesReferences)
   get() { jq -r "$1" <<<"$pr"; }
   sha=$(get .headRefOid)
@@ -82,7 +93,10 @@ judge() {
   issues=$(get '.closingIssuesReferences[].number')
   [[ -n "$issues" ]] || reasons+=("it closes no issue")
   for number in $issues; do
-    labels=$(gh issue view "$number" --json labels | jq -r '.labels[].name')
+    labels=$(gh issue view "$number" --json state,labels)
+    state=$(jq -r .state <<<"$labels")
+    labels=$(jq -r '.labels[].name' <<<"$labels")
+    [[ "$state" == OPEN ]] || reasons+=("issue $number is $state")
     grep -Fxq ready <<<"$labels" || reasons+=("issue $number doesn't have the label ready")
     ! grep -Fxq hold <<<"$labels" || reasons+=("issue $number has the label hold")
   done
@@ -108,11 +122,7 @@ judge() {
     elif [[ ! "$meta" =~ ^:100644\ 100644\ .*\ M$ ]]; then
       reasons+=("$file is new, deleted or another kind of file")
     elif [[ "$file" == *_test.go ]]; then
-      # The changed lines, without the header.
-      lines=$(git diff --no-ext-diff --no-textconv --no-color -U0 "origin/main...$sha" -- "$file" | sed '1,/^@@/d')
-      if grep -Eq '^-|^\+.*(\bSkip|go:build)' <<<"$lines"; then
-        reasons+=("$file: a test line is removed, changed or skipped")
-      fi
+      appended "$file" || reasons+=("$file: more than new tests at its end")
     fi
   done <<<"$diff"
 }
@@ -155,25 +165,20 @@ case "${1:-}:$#" in
     ((opened < max_prs)) || die "stop, start nothing new: $max_prs PRs"
     ((merges < max_merges)) || die "stop, start nothing new: $max_merges merges"
     ;;
-  decide:2)
-    policy_from_main
-    judge "$2"
-    report "$2"
-    ;;
-  merge:3)
-    [[ "$3" =~ ^[0-9a-f]{40}$ ]] || usage
+  decide:2 | merge:3)
+    [[ "$1" == decide || "$3" =~ ^[0-9a-f]{40}$ ]] || usage
     load
-    [[ "$merging" == on ]] || die "merging is off in this run. Leave the PR for the author"
-    ! over || die "$max_hours hours are over"
+    [[ "$1" == decide || "$merging" == on ]] || die "merging is off in this run. Leave the PR for the author"
     policy_from_main
     count
-    ((merges < max_merges)) || die "$max_merges merges are done"
+    ! over || reasons+=("$max_hours hours are over")
+    ((merges < max_merges)) || reasons+=("$max_merges merges are done")
     jq -e --arg n "$2" 'any(.[]; .new and (.number | tostring) == $n)' <<<"$prs" >/dev/null || reasons+=("it wasn't opened in this run")
     judge "$2"
-    [[ "$sha" == "$3" ]] || reasons+=("its commit on GitHub is $sha")
+    [[ "$1" == decide || "$sha" == "$3" ]] || reasons+=("its commit on GitHub is $sha")
     main_green || reasons+=("main isn't green, or its checks are still running")
     report "$2"
-    gh pr merge "$2" --squash --match-head-commit "$3"
+    [[ "$1" == decide ]] || gh pr merge "$2" --squash --match-head-commit "$3"
     ;;
   stop:1)
     rm -f "$run"

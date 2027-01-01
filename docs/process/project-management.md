@@ -23,7 +23,7 @@ An agent may work alone when the author says so ("continue overnight"). The rule
 
 - It takes only issues that the author labelled `ready`. `hold` on an issue or PR stops work on it.
 - A run ends after 8 hours, 3 new PRs or 2 merges.
-- It merges nothing unless the author turned that on for the run. Then it may merge changes to the ordinary docs the script lists, and fixes inside an existing decoy's generator and its tests. Everything else waits for the author.
+- It merges nothing unless the author turned that on for the run. Then it may merge changes to the ordinary docs the script lists, and fixes inside an existing decoy's generator, with new tests at the end of its test file. Everything else waits for the author.
 
 ## 3. Definition of Done
 
