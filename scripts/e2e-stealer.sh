@@ -99,19 +99,27 @@ until protected; do
   sleep 0.5
 done
 watching=yes
-for i in 1 2 3; do
-  trial "small-home-program-$i" program
-  trial "small-home-script-$i" script
-done
-# Something to take besides the decoys: 200 documents of 1 MB.
+# #155: 200 documents of 1 MB, a second eslogger, and only the compiled one.
 mkdir -p "$HOME/Documents/stealer-test"
 for i in $(seq 200); do head -c 1000000 /dev/urandom >"$HOME/Documents/stealer-test/$i.pdf"; done
-for i in 1 2 3; do
+diag="$work/diag"
+mkdir "$diag"
+events=$(pgrep -fl '^/usr/bin/eslogger' | head -1 | cut -d' ' -f3-)
+echo "events: $events"
+# shellcheck disable=SC2086
+sudo python3 scripts/diag-delivery.py record "$diag" $events &
+sleep 4
+dirs=()
+for i in $(seq 12); do
   trial "documents-program-$i" program
-  trial "documents-script-$i" script
+  dirs+=("$work/documents-program-$i")
 done
 rm -r "$HOME/Documents/stealer-test"
-
-echo "== results"
-python3 scripts/e2e_stealer_report.py --check "$results"
+sudo pkill -TERM -f "diag-delivery.py record" || true
+sleep 2
+sudo chmod -R a+rX "$diag"
+echo "== diagnosis"
+sysctl hw.ncpu hw.model
+uptime
+python3 scripts/diag-delivery.py report "$diag" "${dirs[@]}"
 sudo ./bin/trapline uninstall --purge >/dev/null

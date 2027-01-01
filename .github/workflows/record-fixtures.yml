@@ -30,27 +30,10 @@ jobs:
         with:
           persist-credentials: false
 
-      - name: Record and scrub
-        run: scripts/record-fixtures.sh
-
-      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+      - uses: actions/setup-go@d8cbb8045d7f43706b9177cceb36c1f91a6644d5 # v7.1.0
         with:
-          name: fixtures-${{ matrix.os }}
-          path: testdata/eslogger/
-          if-no-files-found: error
+          go-version-file: go.mod
+          cache: false
 
-      # Unfiltered traffic for the prefilter benchmark (#8). Large and full of
-      # runner paths, so it's an artifact, never committed.
-      - name: Record system-wide traffic
-        if: inputs.traffic_seconds != '0'
-        env:
-          SECONDS_TO_RECORD: ${{ inputs.traffic_seconds }}
-        run: scripts/record-traffic.sh "$SECONDS_TO_RECORD" "$RUNNER_TEMP/traffic.jsonl.gz"
-
-      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
-        if: inputs.traffic_seconds != '0'
-        with:
-          name: traffic-${{ matrix.os }}
-          path: ${{ runner.temp }}/traffic.jsonl.gz
-          retention-days: 30
-          if-no-files-found: error
+      - name: Where does eslogger's output wait? (#155)
+        run: ./scripts/e2e-stealer.sh
