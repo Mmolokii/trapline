@@ -13,6 +13,7 @@ import (
 	"testing"
 	"time"
 
+	"github.com/Mmolokii/trapline/internal/event"
 	"github.com/Mmolokii/trapline/internal/policy"
 	"github.com/Mmolokii/trapline/internal/source/eslogger"
 )
@@ -233,6 +234,44 @@ func TestEdgeCaseMatrixFromRecordings(t *testing.T) {
 				t.Logf("alerts between cases (background activity, not a case): %s", describe(o.alerts))
 			}
 		})
+	}
+}
+
+// TestAlertsDoNotNeedClose: Trapline doesn't ask eslogger for close events
+// (ADR 0014), so the recorded attacks must raise the same alerts without them.
+func TestAlertsDoNotNeedClose(t *testing.T) {
+	recordings, _ := filepath.Glob("../../testdata/scenarios/*/scenario.json")
+	if len(recordings) == 0 {
+		t.Fatal("no recorded scenarios")
+	}
+	for _, r := range recordings {
+		sc, lines := loadScenario(t, filepath.Dir(r))
+		var without [][]byte
+		for _, line := range lines {
+			e, err := eslogger.Decode(line)
+			if err != nil {
+				t.Fatal(err)
+			}
+			if e.Op != event.OpClose {
+				without = append(without, line)
+			}
+		}
+		if len(without) == len(lines) {
+			t.Fatalf("%s has no close events, so this proves nothing", r)
+		}
+		all, fewer := replay(t, sc, lines), replay(t, sc, without)
+		alerts := 0
+		for name, o := range all {
+			want, got := describe(o.alerts), ""
+			if fewer[name] != nil {
+				got = describe(fewer[name].alerts)
+			}
+			if got != want {
+				t.Errorf("%s: without close %q, with it %q", name, got, want)
+			}
+			alerts += len(o.alerts)
+		}
+		t.Logf("%d of %d lines were close events; %d alerts", len(lines)-len(without), len(lines), alerts)
 	}
 }
 

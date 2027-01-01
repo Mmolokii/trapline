@@ -8,7 +8,7 @@
 # macOS runners it runs unattended (passwordless sudo, ADR 0010).
 #
 # What it does:
-#   1. starts `eslogger` for every event Trapline subscribes to, as root, in its
+#   1. starts `eslogger` for every event Trapline can decode, as root, in its
 #      own process group (eslogger hides its own group's events, ADR 0010)
 #   2. performs each operation on files in a throwaway directory, as you
 #   3. keeps only lines that mention that directory

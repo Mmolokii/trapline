@@ -264,3 +264,35 @@ Every stealer was noticed: 60 of 60.
 **Slower since, on `macos-26` runners (2027-01-01):** in [one run](https://github.com/Mmolokii/trapline/actions/runs/53101651497) a compiled stealer with 200 documents was frozen only after 1,371 ms, with its zip finished but not uploaded. In [another](https://github.com/Mmolokii/trapline/actions/runs/53102041303), records reached the log more than a second after three stealers had finished (#152). Why isn't known.
 
 CI fails if a stealer goes unnoticed for 10 s after it ends, or if the compiled one starts to zip when it has documents to copy. The other results are only reported.
+
+## Without close events (M5.5, #161)
+
+**Without `close` events, eslogger wrote 34 to 74% fewer lines, and the 99th percentile of its delay on `open` events was lower in all six pairs of rounds.** This led to [ADR 0014](adr/0014-do-not-subscribe-to-close-events.md).
+
+### Method
+
+- **Machines:** GitHub's `macos-15` and `macos-26` runners (3 cores), 2027-01-01, [run 53122617715](https://github.com/Mmolokii/trapline/actions/runs/53122617715). Trapline wasn't installed.
+- **Six rounds of 24 s on each,** alternating between all 11 events and the same without `close`. In each, the compiled stealer ran 8 times over 200 documents of 1 MB. A small script read eslogger's output as fast as it came and noted when.
+- **The delay** is from the kernel's timestamp to that read. Only `open` events are counted in the delays, so that both setups are compared on the same kind of event.
+- **Not a controlled load.** The runners had just started and were busy with their own work, which changed from round to round.
+
+### Results
+
+| Runner | Round | Events | Lines/s | eslogger CPU | p50 | p90 | p99 | max |
+|---|---|---|---|---|---|---|---|---|
+| macos-15 | 1 | all | 1,801 | 8.3 s | 82 ms | 260 ms | 378 ms | 468 ms |
+| macos-15 | 2 | no `close` | 1,188 | 5.5 s | 23 ms | 93 ms | 162 ms | 680 ms |
+| macos-15 | 3 | all | 2,660 | 11.4 s | 37 ms | 258 ms | 437 ms | 510 ms |
+| macos-15 | 4 | no `close` | 1,028 | 5.1 s | 33 ms | 212 ms | 331 ms | 787 ms |
+| macos-15 | 5 | all | 2,581 | 12.6 s | 64 ms | 533 ms | 800 ms | 816 ms |
+| macos-15 | 6 | no `close` | 1,132 | 6.1 s | 23 ms | 81 ms | 164 ms | 303 ms |
+| macos-26 | 1 | all | 2,907 | 12.8 s | 54 ms | 348 ms | 624 ms | 658 ms |
+| macos-26 | 2 | no `close` | 758 | 3.5 s | 21 ms | 81 ms | 354 ms | 772 ms |
+| macos-26 | 3 | all | 2,602 | 10.4 s | 18 ms | 242 ms | 342 ms | 682 ms |
+| macos-26 | 4 | no `close` | 1,309 | 5.3 s | 17 ms | 60 ms | 150 ms | 420 ms |
+| macos-26 | 5 | all | 2,741 | 10.9 s | 80 ms | 603 ms | 1,046 ms | 1,087 ms |
+| macos-26 | 6 | no `close` | 880 | 3.9 s | 19 ms | 70 ms | 272 ms | 849 ms |
+
+- **eslogger spends about 0.2 ms of CPU per line,** at `utility` priority here. At 2,500 to 3,000 lines a second that is about half a core, on a machine whose three cores were all busy.
+- **The slowest event didn't get reliably faster.** It was 300 to 850 ms old without `close` and 470 to 1,090 ms with it.
+- **Trapline's own reading isn't needed for the delay:** here it wasn't running.
