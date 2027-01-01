@@ -93,10 +93,12 @@ func TestRecordsRoundTrip(t *testing.T) {
 	f := testFiles(t)
 	l := open(t, f)
 	inc := incident("i1")
+	inc.Received = t0.Add(9250 * time.Microsecond)
 	d := policy.Decision{Action: policy.ActionFreeze, Mode: config.ModeEnforcing, Severity: policy.SeverityFreeze, Reason: "why"}
 	o := respond.Outcome{
 		Action: "freeze", Process: event.Process{PID: 41, PIDVersion: 3, SigningID: "parent"},
 		Status: respond.StatusDone, Method: respond.MethodSuspend, At: t0.Add(12345 * time.Microsecond), Reason: "note",
+		Began: t0.Add(10845 * time.Microsecond),
 	}
 	for _, r := range []Record{NewDetection(inc, d), NewAction(inc, o)} {
 		if err := l.Append(r); err != nil {
@@ -122,11 +124,23 @@ func TestRecordsRoundTrip(t *testing.T) {
 		{
 			V: 1, Time: o.At, Kind: KindAction, ID: "i1", Category: "wallet", Decoy: "exodus", Bait: "/Users/test/seed.seco",
 			Process: o.Process,
-			Action:  &Action{Type: "freeze", Status: "done", Method: "pid_suspend", Reason: "note", LatencyMS: 12.345},
+			Action:  &Action{Type: "freeze", Status: "done", Method: "pid_suspend", Reason: "note", LatencyMS: 12.345, DeliveryMS: 9.25, ActMS: 1.5},
 		},
 	}
 	if !reflect.DeepEqual(got, wantRecs) {
 		t.Errorf("got  %+v\nwant %+v", got, wantRecs)
+	}
+}
+
+// TestUnknownTimesAreLeftOut: a recording has no delivery time, and a resume
+// no start.
+func TestUnknownTimesAreLeftOut(t *testing.T) {
+	b, err := json.Marshal(NewAction(incident("i1"), respond.Outcome{Action: "resume", Status: respond.StatusDone, At: t0.Add(time.Second)}))
+	if err != nil {
+		t.Fatal(err)
+	}
+	if s := string(b); strings.Contains(s, "delivery_ms") || strings.Contains(s, "act_ms") || !strings.Contains(s, `"latency_ms":1000`) {
+		t.Errorf("%s", s)
 	}
 }
 
