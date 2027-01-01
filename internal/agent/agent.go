@@ -30,7 +30,8 @@ type Conn interface {
 	Close() error
 }
 
-// Agent asks the daemon for alerts and shows them.
+// Agent asks the daemon for alerts and shows them. It also says when this Mac
+// stops being protected.
 type Agent struct {
 	Dial func(ctx context.Context) (Conn, error)
 	// Show puts a notification on the screen.
@@ -44,11 +45,19 @@ type Agent struct {
 func (a Agent) Run(ctx context.Context) error {
 	wait := firstRetry
 	quiet := false // the problem has been logged
+	var told protection
 	for ctx.Err() == nil {
-		worked, err := a.watch(ctx)
+		worked, err := a.watch(ctx, &told)
 		var refused *ipc.Error
 		if errors.As(err, &refused) && refused.Code == ipc.CodeWrongProgram {
 			return err
+		}
+		if ctx.Err() == nil {
+			if whyNot, known := unreachable(err); known {
+				a.protection(ctx, &told, whyNot)
+			} else {
+				told.since = time.Time{}
+			}
 		}
 		if worked {
 			wait, quiet = firstRetry, false
@@ -68,7 +77,7 @@ func (a Agent) Run(ctx context.Context) error {
 
 // watch shows alerts until the connection fails. worked is true if the
 // daemon answered at least once.
-func (a Agent) watch(ctx context.Context) (worked bool, err error) {
+func (a Agent) watch(ctx context.Context, told *protection) (worked bool, err error) {
 	c, err := a.Dial(ctx)
 	if err != nil {
 		return false, err
@@ -76,7 +85,7 @@ func (a Agent) watch(ctx context.Context) (worked bool, err error) {
 	defer func() { _ = c.Close() }()
 	for p := (daemon.AlertsParams{}); ; {
 		var got daemon.Alerts
-		if err := ask(ctx, c, p, &got); err != nil {
+		if err := ask(ctx, c, daemon.MethodAlerts, p, &got); err != nil {
 			return worked, err
 		}
 		if !worked {
@@ -87,14 +96,19 @@ func (a Agent) watch(ctx context.Context) (worked bool, err error) {
 		if ctx.Err() != nil {
 			return worked, ctx.Err() // perhaps not shown, so don't say so
 		}
+		var st daemon.Status
+		if err := ask(ctx, c, daemon.MethodStatus, nil, &st); err != nil {
+			return worked, err
+		}
+		a.protection(ctx, told, st.WhyNot())
 		p = daemon.AlertsParams{Key: got.Key, Shown: got.Last}
 	}
 }
 
-func ask(ctx context.Context, c Conn, p daemon.AlertsParams, got *daemon.Alerts) error {
+func ask(ctx context.Context, c Conn, method string, params, got any) error {
 	ctx, cancel := context.WithTimeout(ctx, answerWithin)
 	defer cancel()
-	return c.Call(ctx, daemon.MethodAlerts, p, got)
+	return c.Call(ctx, method, params, got)
 }
 
 // show shows one batch. What can't be shown is logged, and not tried again:

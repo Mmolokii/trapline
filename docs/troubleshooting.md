@@ -98,6 +98,10 @@ Please also [report it](https://github.com/Mmolokii/trapline/issues) if the prog
 - **"macOS protects this app's data folder"**: run the command from a terminal that has Full Disk Access.
 - **One is missing or modified.** Something changed it; `sudo trapline logs` may say what. To start fresh, run `sudo trapline baits remove` and then `sudo trapline baits plant`.
 
+## "Trapline is NOT protecting this Mac" appeared
+
+For at least a minute, a touch of a decoy would have gone unnoticed. The notification gives the reason; `trapline doctor` says how to fix it. You get one notification, not repeated ones, and another when protection has been back for a minute. After a restart of the Mac or a new `sudo trapline install`, it tells you again only if something is still wrong.
+
 ## No alerts appear
 
 `trapline status` says whether alerts reach the screen. If it says **no agent is connected**, log out and in again, or run `sudo trapline install` once more.

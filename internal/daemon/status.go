@@ -62,6 +62,26 @@ type Status struct {
 	LastDetection time.Time `json:"last_detection,omitzero"`
 }
 
+// WhyNotRunning is why nothing is protected without a daemon to ask.
+const WhyNotRunning = "the daemon isn't running"
+
+// WhyNot is why a touch of a bait would go unnoticed, or empty if it
+// wouldn't.
+func (s Status) WhyNot() string {
+	switch {
+	case s.Protected:
+		return ""
+	case s.Source.State.Protecting():
+		return "no decoys are planted"
+	case s.Source.State == source.StateStarting:
+		return "the daemon is starting"
+	case s.Source.Reason == source.ReasonFDAMissing:
+		return "Full Disk Access is missing"
+	default:
+		return fmt.Sprintf("no file events arrive (%s %s)", s.Source.State, s.Source.Reason)
+	}
+}
+
 // state is what the stages report about themselves.
 type state struct {
 	started       time.Time
