@@ -5,18 +5,26 @@ import (
 	"errors"
 	"fmt"
 	"os/exec"
+	"strconv"
 	"strings"
 	"time"
 )
 
-// Launchd controls system-wide launchd jobs through Apple's launchctl. It
-// needs root.
+// Launchd controls launchd jobs through Apple's launchctl.
 type Launchd struct {
-	run func(ctx context.Context, args ...string) (out string, exit int, err error)
+	run    func(ctx context.Context, args ...string) (out string, exit int, err error)
+	domain string // launchctl's name for whose jobs they are
 }
 
-// NewLaunchd returns a Launchd that runs /bin/launchctl.
-func NewLaunchd() Launchd { return Launchd{run: launchctl} }
+// NewLaunchd returns the Mac's own jobs, the daemons. Changing them needs
+// root.
+func NewLaunchd() Launchd { return Launchd{run: launchctl, domain: "system"} }
+
+// NewUserLaunchd returns the jobs in the session of a user who is logged in
+// at the screen, the agents.
+func NewUserLaunchd(uid int) Launchd {
+	return Launchd{run: launchctl, domain: "gui/" + strconv.Itoa(uid)}
+}
 
 // noSuchJob is launchctl's exit code for a job it doesn't know (measured on
 // macOS 27.2.1).
@@ -54,7 +62,7 @@ func (l Launchd) must(args ...string) error {
 
 // Loaded reports whether launchd has the job.
 func (l Launchd) Loaded(label string) (bool, error) {
-	out, exit, err := l.run(context.Background(), "print", "system/"+label)
+	out, exit, err := l.run(context.Background(), "print", l.domain+"/"+label)
 	switch {
 	case err != nil:
 		return false, fmt.Errorf("launchctl print: %w", err)
@@ -66,20 +74,20 @@ func (l Launchd) Loaded(label string) (bool, error) {
 	return true, nil
 }
 
-// Load starts the job in plist, now and at every start of the Mac, even if
+// Load starts the job in plist, now and at every start or login, even if
 // the user had disabled it.
 func (l Launchd) Load(label, plist string) error {
-	if err := l.must("enable", "system/"+label); err != nil {
+	if err := l.must("enable", l.domain+"/"+label); err != nil {
 		return err
 	}
-	return l.must("bootstrap", "system", plist)
+	return l.must("bootstrap", l.domain, plist)
 }
 
 // Unload stops the job and waits until launchd has let go of it.
 func (l Launchd) Unload(label string) error {
 	// It can report an error while the job is still on its way out, so what
 	// counts is whether the job goes.
-	stopErr := l.must("bootout", "system/"+label)
+	stopErr := l.must("bootout", l.domain+"/"+label)
 	for end := time.Now().Add(unloadTimeout); ; time.Sleep(unloadPoll) {
 		loaded, err := l.Loaded(label)
 		switch {

@@ -74,7 +74,7 @@ type Notifier interface {
 }
 
 // Options are what the daemon runs on. Every field is needed, except
-// Build, GrantFile, Notarization, Frozen, Listener and Notify.
+// Build, GrantFile, Notarization, Notify, Frozen and Listener.
 type Options struct {
 	Version string
 	// Build is the daemon's own code hash, and GrantFile is where it notes
@@ -98,7 +98,10 @@ type Options struct {
 	// Listener is where clients connect, and Access says what each may do.
 	Listener net.Listener
 	Access   func(uid int) (ipc.Access, error)
-	Log      *slog.Logger
+	// Program says which program is on the other end of a connection.
+	// Without it nobody gets alerts.
+	Program func(c net.Conn) (event.Process, error)
+	Log     *slog.Logger
 }
 
 // Daemon runs the pipeline.
@@ -114,6 +117,8 @@ type Daemon struct {
 	watchMu   sync.Mutex
 	matcher   *detect.Matcher
 	prefilter *eslogger.Prefilter
+
+	alerts *alerts
 
 	mu sync.Mutex
 	st state
@@ -135,6 +140,7 @@ func New(o Options) *Daemon {
 		responder: respond.New(o.Platform, o.Self, o.Log.With("component", "respond")),
 		dedupe:    detect.NewDeduper(dedupeWindow),
 		jobs:      make(chan job, queueSize),
+		alerts:    newAlerts(),
 		matcher:   detect.New(nil),
 		prefilter: eslogger.NewPrefilter(true),
 		st:        state{started: time.Now()},
@@ -201,11 +207,14 @@ func (d *Daemon) guard(stage string, f func()) {
 	f()
 }
 
-// checkTampering queues e if it is an attempt to wake a frozen process and
-// the first of its burst. It can take a moment, so it doesn't run in match.
+// checkTampering queues e if it is an attempt to wake a frozen process or to
+// stop the agent, and the first of its burst. It can take a moment, so it doesn't run in match.
 func (d *Daemon) checkTampering(e event.Event) {
 	if h, o, ok := d.responder.Tampered(e); ok && d.dedupe.First(h) {
 		d.enqueue(job{h, &o})
+	}
+	if h, ok := d.alerts.stopped(e); ok && !d.o.Self.Is(e.Process) && d.dedupe.First(h) {
+		d.enqueue(job{hit: h})
 	}
 }
 
@@ -299,7 +308,11 @@ func (d *Daemon) handle(ctx context.Context, j job) {
 		actions[i] = audit.NewAction(inc, o)
 		d.record(actions[i])
 	}
-	if d.o.Notify != nil && verdict.Action != policy.ActionObserve {
+	if verdict.Action == policy.ActionObserve {
+		return
+	}
+	d.alerts.add(detection, actions)
+	if d.o.Notify != nil {
 		d.o.Notify.Send(detection, actions)
 	}
 }

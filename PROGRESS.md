@@ -188,6 +188,8 @@ M2's definition of done is met: five categories planted on a real Mac, remove le
 - **#43**: alerts can also go to ntfy, Discord or any JSON webhook (`internal/notify`), with user names removed. Tested against local TLS servers, not yet against the real services
 - **#141** (part of #42): `trapline learning report` lists the programs that touched decoys, by code signature, with advice on each. Not yet run on a real week of learning mode. Allowing from the report waits for #33
 - **#39**: [ADR 0008](docs/adr/0008-alert-ui-osascript-first-then-a-swift-helper.md): alerts through osascript first, then a small Swift helper app that only draws
+- **#40**: `trapline agent` shows alerts as notifications; `install` starts it and `uninstall` removes it.
+  - **Live on GitHub's runners** (`scripts/e2e-install.sh`): the agent starts, five touched decoys each give a notification in under a second, killing the agent is recorded and launchd starts a new one. Still to do on a real Mac: see one on the screen
 
 ## M5.5 status
 

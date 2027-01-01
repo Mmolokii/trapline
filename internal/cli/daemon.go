@@ -5,6 +5,7 @@ import (
 	"fmt"
 	"io"
 	"log/slog"
+	"net"
 	"os"
 	"os/user"
 	"path/filepath"
@@ -46,6 +47,7 @@ type daemonDeps struct {
 	lookup       detect.ProcessLookup
 	notarization policy.NotarizationChecker
 	access       func(uid int) (ipc.Access, error)
+	program      func(c net.Conn) (event.Process, error)
 	// ownLog takes over standard error, to keep that log from growing
 	// without end. Set only when launchd runs the daemon.
 	ownLog func() (io.Writer, error)
@@ -79,6 +81,7 @@ func liveDaemonDeps() daemonDeps {
 		lookup:       darwin.ProcessTable{},
 		notarization: darwin.NewNotarization(),
 		access:       darwin.UserAccess,
+		program:      darwin.Program,
 	}
 }
 
@@ -164,6 +167,7 @@ func runDaemon(ctx context.Context, logTo io.Writer, deps daemonDeps) error {
 		Frozen:       frozen,
 		Listener:     l,
 		Access:       deps.access,
+		Program:      deps.program,
 		Log:          log,
 	}).Run(ctx)
 }

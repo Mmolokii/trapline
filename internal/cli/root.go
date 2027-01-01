@@ -23,8 +23,7 @@ func NewRootCommand(out, errOut io.Writer) *cobra.Command {
 to open them. When a process does, Trapline identifies it, freezes it and
 tells you.
 
-Trapline is pre-alpha: "trapline daemon" detects and freezes, but there are
-no alerts yet.
+Trapline is pre-alpha: its alerts have no buttons yet.
 See https://github.com/Mmolokii/trapline/blob/main/PROGRESS.md`,
 		SilenceUsage:  true,
 		SilenceErrors: true,
@@ -37,6 +36,7 @@ See https://github.com/Mmolokii/trapline/blob/main/PROGRESS.md`,
 	root.AddCommand(newLogsCommand(audit.Default(), time.Now))
 	root.AddCommand(newLearningCommand(audit.Default(), time.Now))
 	root.AddCommand(newDaemonCommand(liveDaemonDeps()))
+	root.AddCommand(newAgentCommand(liveAgentDeps()))
 	root.AddCommand(newInstallCommand(liveInstallDeps()))
 	root.AddCommand(newUninstallCommand(liveInstallDeps()))
 	root.AddCommand(newStatusCommand(askDaemon(ipc.Default())))

@@ -48,10 +48,10 @@ func testServer() (*Server, *syncBuffer) {
 		Access: access,
 		Log:    slog.New(slog.NewTextHandler(&log, nil)),
 		Methods: map[string]Method{
-			"status": {Needs: Read, Handle: func(_ context.Context, uid int, _ json.RawMessage) (any, error) {
-				return map[string]int{"uid": uid}, nil
+			"status": {Needs: Read, Handle: func(_ context.Context, peer Peer, _ json.RawMessage) (any, error) {
+				return map[string]int{"uid": peer.UID}, nil
 			}},
-			"kill": {Needs: Change, Handle: func(_ context.Context, _ int, p json.RawMessage) (any, error) {
+			"kill": {Needs: Change, Handle: func(_ context.Context, _ Peer, p json.RawMessage) (any, error) {
 				var q struct {
 					ID string `json:"id"`
 				}
@@ -60,13 +60,13 @@ func testServer() (*Server, *syncBuffer) {
 				}
 				return "killed " + q.ID, nil
 			}},
-			"forgot": {Handle: func(context.Context, int, json.RawMessage) (any, error) { return "ran", nil }},
-			"leak": {Needs: Read, Handle: func(context.Context, int, json.RawMessage) (any, error) {
+			"forgot": {Handle: func(context.Context, Peer, json.RawMessage) (any, error) { return "ran", nil }},
+			"leak": {Needs: Read, Handle: func(context.Context, Peer, json.RawMessage) (any, error) {
 				return nil, errors.New("open /Users/x/secret-bait")
 			}},
-			"panic":  {Needs: Read, Handle: func(context.Context, int, json.RawMessage) (any, error) { panic("oh no") }},
-			"huge":   {Needs: Read, Handle: func(context.Context, int, json.RawMessage) (any, error) { return strings.Repeat("x", MaxLine), nil }},
-			"cyclic": {Needs: Read, Handle: func(context.Context, int, json.RawMessage) (any, error) { return make(chan int), nil }},
+			"panic":  {Needs: Read, Handle: func(context.Context, Peer, json.RawMessage) (any, error) { panic("oh no") }},
+			"huge":   {Needs: Read, Handle: func(context.Context, Peer, json.RawMessage) (any, error) { return strings.Repeat("x", MaxLine), nil }},
+			"cyclic": {Needs: Read, Handle: func(context.Context, Peer, json.RawMessage) (any, error) { return make(chan int), nil }},
 		},
 	}, &log
 }
@@ -330,7 +330,7 @@ func FuzzServer(f *testing.F) {
 	f.Fuzz(func(t *testing.T, in []byte) {
 		s, _ := testServer()
 		s.Log = slog.New(slog.DiscardHandler)
-		s.Methods["kill"] = Method{Needs: Change, Handle: func(context.Context, int, json.RawMessage) (any, error) {
+		s.Methods["kill"] = Method{Needs: Change, Handle: func(context.Context, Peer, json.RawMessage) (any, error) {
 			t.Error("the console user made a change")
 			return nil, nil
 		}}

@@ -23,12 +23,17 @@ import (
 // Label is the daemon's name in launchd.
 const Label = "io.github.mmolokii.trapline.daemon"
 
+// AgentLabel is the agent's.
+const AgentLabel = "io.github.mmolokii.trapline.agent"
+
 // Paths are where the parts go.
 type Paths struct {
 	Support string // the folder with the program, the config and the manifest
 	Program string // in Support/bin
 	Plist   string
-	Logs    string // the folder with the audit log and the daemon's own log
+	// AgentPlist has launchd start the agent for each user who logs in.
+	AgentPlist string
+	Logs       string // the folder with the audit log and the daemon's own log
 	// State are the files the daemon and the other commands make outside
 	// Logs. Uninstall removes them too.
 	State []string
@@ -44,10 +49,11 @@ const DaemonLog = "daemon.log"
 func Default() Paths {
 	const support = "/Library/Application Support/Trapline"
 	return Paths{
-		Support: support,
-		Program: support + "/bin/trapline",
-		Plist:   "/Library/LaunchDaemons/" + Label + ".plist",
-		Logs:    "/Library/Logs/Trapline",
+		Support:    support,
+		Program:    support + "/bin/trapline",
+		Plist:      "/Library/LaunchDaemons/" + Label + ".plist",
+		AgentPlist: "/Library/LaunchAgents/" + AgentLabel + ".plist",
+		Logs:       "/Library/Logs/Trapline",
 	}
 }
 
@@ -64,6 +70,9 @@ type Launchd interface {
 type Installer struct {
 	Paths
 	Launchd Launchd
+	// Session is the launchd of the user at the screen, or nil if nobody is
+	// logged in.
+	Session Launchd
 	// Owner and Group are who everything belongs to: root and wheel.
 	Owner, Group int
 }
@@ -72,9 +81,14 @@ type Installer struct {
 // daemon runs.
 var ErrInsecure = errors.New("not safe")
 
-// Install copies the program and starts it as a daemon.
+// ErrAgent means that everything is installed and the daemon runs, but the
+// agent didn't start. It will when the user logs in again.
+var ErrAgent = errors.New("the agent didn't start")
+
+// Install copies the program and starts it as a daemon, and as an agent for
+// the user at the screen.
 func (in Installer) Install(program io.Reader) error {
-	for _, d := range []string{in.Support, filepath.Dir(in.Program), in.Logs} {
+	for _, d := range []string{in.Support, filepath.Dir(in.Program), in.Logs, filepath.Dir(in.AgentPlist)} {
 		if err := in.folder(d); err != nil {
 			return err
 		}
@@ -91,25 +105,36 @@ func (in Installer) Install(program io.Reader) error {
 	if err := in.write(in.Plist, bytes.NewReader(in.plist()), 0o644); err != nil {
 		return fmt.Errorf("write the launchd job: %w", err)
 	}
+	if err := in.write(in.AgentPlist, bytes.NewReader(in.agentPlist()), 0o644); err != nil {
+		return fmt.Errorf("write the agent's launchd job: %w", err)
+	}
 	if err := in.Launchd.Load(Label, in.Plist); err != nil {
 		return fmt.Errorf("start the daemon: %w", err)
+	}
+	if in.Session == nil {
+		return nil
+	}
+	if err := errors.Join(unload(in.Session, AgentLabel), in.Session.Load(AgentLabel, in.AgentPlist)); err != nil {
+		return fmt.Errorf("%w: %w", ErrAgent, err)
 	}
 	return nil
 }
 
 // stop stops the daemon, if there is one.
 func (in Installer) stop() error {
-	loaded, err := in.Launchd.Loaded(Label)
-	if err != nil {
-		return fmt.Errorf("look for a running daemon: %w", err)
-	}
-	if !loaded {
-		return nil
-	}
-	if err := in.Launchd.Unload(Label); err != nil {
+	if err := unload(in.Launchd, Label); err != nil {
 		return fmt.Errorf("stop the running daemon: %w", err)
 	}
 	return nil
+}
+
+// unload stops a job, if launchd has it.
+func unload(l Launchd, label string) error {
+	loaded, err := l.Loaded(label)
+	if err != nil || !loaded {
+		return err
+	}
+	return l.Unload(label)
 }
 
 // Removal is what became of one path.
@@ -133,7 +158,13 @@ func (in Installer) Uninstall(purge bool, removeBaits func() error, manifest str
 		return nil, err
 	}
 	errBaits := removeBaits()
-	files := append([]string{in.Plist, in.Program}, in.State...)
+	var out []Removal
+	if in.Session != nil {
+		if err := unload(in.Session, AgentLabel); err != nil {
+			out = append(out, Removal{Path: "the running agent", Found: true, Err: err})
+		}
+	}
+	files := append([]string{in.Plist, in.AgentPlist, in.Program}, in.State...)
 	folders := []string{filepath.Dir(in.Program), in.Support}
 	if purge {
 		for _, f := range in.LogFiles {
@@ -141,7 +172,6 @@ func (in Installer) Uninstall(purge bool, removeBaits func() error, manifest str
 		}
 		folders = append(folders, in.Logs)
 	}
-	var out []Removal
 	for _, p := range append(files, folders...) {
 		if errBaits != nil && (p == manifest || p == in.Support) {
 			continue
@@ -230,18 +260,23 @@ func (in Installer) Check() []Problem {
 			out = append(out, Problem{Path: path, Err: err, Folder: folder})
 		}
 	}
-	for _, d := range []string{filepath.Dir(in.Support), in.Support, filepath.Dir(in.Program), filepath.Dir(in.Plist), filepath.Dir(in.Logs), in.Logs} {
+	for _, d := range []string{filepath.Dir(in.Support), in.Support, filepath.Dir(in.Program), filepath.Dir(in.Plist), filepath.Dir(in.AgentPlist), filepath.Dir(in.Logs), in.Logs} {
 		add(d, true, in.trusted(d))
 	}
 	add(in.Program, false, in.trustedFile(in.Program))
-	err := in.trustedFile(in.Plist)
-	if err == nil {
-		var b []byte
-		if b, err = os.ReadFile(in.Plist); err == nil && !bytes.Equal(b, in.plist()) {
-			err = fmt.Errorf("%s %w", in.Plist, ErrDiffers)
+	for _, job := range []struct {
+		path string
+		want []byte
+	}{{in.Plist, in.plist()}, {in.AgentPlist, in.agentPlist()}} {
+		err := in.trustedFile(job.path)
+		if err == nil {
+			var b []byte
+			if b, err = os.ReadFile(job.path); err == nil && !bytes.Equal(b, job.want) {
+				err = fmt.Errorf("%s %w", job.path, ErrDiffers)
+			}
 		}
+		add(job.path, false, err)
 	}
-	add(in.Plist, false, err)
 	return out
 }
 
@@ -278,11 +313,6 @@ func (in Installer) write(path string, content io.Reader, mode os.FileMode) (err
 
 // plist describes the daemon to launchd.
 func (in Installer) plist() []byte {
-	esc := func(s string) string {
-		var b bytes.Buffer
-		_ = xml.EscapeText(&b, []byte(s)) // a Buffer doesn't fail
-		return b.String()
-	}
 	return fmt.Appendf(nil, `<?xml version="1.0" encoding="UTF-8"?>
 <!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
 <plist version="1.0">
@@ -311,4 +341,37 @@ func (in Installer) plist() []byte {
 </dict>
 </plist>
 `, esc(Label), esc(in.Program), esc(filepath.Join(in.Logs, DaemonLog)))
+}
+
+// agentPlist describes the agent to launchd. Aqua is a login at the screen,
+// so there is no agent for an SSH session.
+func (in Installer) agentPlist() []byte {
+	return fmt.Appendf(nil, `<?xml version="1.0" encoding="UTF-8"?>
+<!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
+<plist version="1.0">
+<dict>
+	<key>Label</key>
+	<string>%s</string>
+	<key>ProgramArguments</key>
+	<array>
+		<string>%s</string>
+		<string>agent</string>
+	</array>
+	<key>LimitLoadToSessionType</key>
+	<string>Aqua</string>
+	<key>RunAtLoad</key>
+	<true/>
+	<key>KeepAlive</key>
+	<true/>
+	<key>ProcessType</key>
+	<string>Interactive</string>
+</dict>
+</plist>
+`, esc(AgentLabel), esc(in.Program))
+}
+
+func esc(s string) string {
+	var b bytes.Buffer
+	_ = xml.EscapeText(&b, []byte(s)) // a Buffer doesn't fail
+	return b.String()
 }

@@ -33,6 +33,7 @@ const (
 	ProblemAudit    ProblemCode = "audit-log" // the last record couldn't be written
 	ProblemBacklog  ProblemCode = "backlog"   // incidents came too fast, less than a minute ago
 	ProblemPanic    ProblemCode = "panic"     // a bug: some events weren't dealt with
+	ProblemAgent    ProblemCode = "agent"     // nobody is shown alerts
 	ProblemSink     ProblemCode = "sink"      // the last alert to a service outside this Mac failed
 )
 
@@ -55,6 +56,8 @@ type Status struct {
 	Source    source.Health `json:"source"`
 	Incidents uint64        `json:"incidents"` // since the start, allowed ones included
 	Panics    uint64        `json:"panics"`
+	// Agent means that alerts reach the user's screen.
+	Agent bool `json:"agent"`
 	// LastDetection is the last touch that wasn't allowed.
 	LastDetection time.Time `json:"last_detection,omitzero"`
 }
@@ -116,6 +119,10 @@ func (d *Daemon) Status() Status {
 	if s.panics > 0 {
 		add(ProblemPanic, fmt.Sprintf("%d event(s) not dealt with", s.panics))
 	}
+	out.Agent = d.alerts.watched()
+	if !out.Agent && time.Since(s.started) >= agentGrace {
+		add(ProblemAgent, "alerts aren't shown on this Mac: no agent is connected")
+	}
 	if d.o.Notify != nil {
 		failing := d.o.Notify.Failing()
 		for _, name := range slices.Sorted(maps.Keys(failing)) {
@@ -131,9 +138,10 @@ func (d *Daemon) serve(ctx context.Context) {
 		Access: d.o.Access,
 		Log:    d.o.Log.With("component", "ipc"),
 		Methods: map[string]ipc.Method{
-			MethodStatus: {Needs: ipc.Read, Handle: func(context.Context, int, json.RawMessage) (any, error) {
+			MethodStatus: {Needs: ipc.Read, Handle: func(context.Context, ipc.Peer, json.RawMessage) (any, error) {
 				return d.Status(), nil
 			}},
+			MethodAlerts: {Needs: ipc.Read, Handle: d.serveAlerts},
 		},
 	}
 	if err := s.Serve(ctx, d.o.Listener); err != nil && ctx.Err() == nil {

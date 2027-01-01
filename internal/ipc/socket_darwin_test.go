@@ -50,7 +50,7 @@ func TestSocket(t *testing.T) {
 		return Change, nil
 	}
 	started, release := make(chan struct{}), make(chan struct{})
-	s.Methods["slow"] = Method{Needs: Read, Handle: func(ctx context.Context, _ int, _ json.RawMessage) (any, error) {
+	s.Methods["slow"] = Method{Needs: Read, Handle: func(ctx context.Context, _ Peer, _ json.RawMessage) (any, error) {
 		close(started)
 		<-ctx.Done()
 		<-release

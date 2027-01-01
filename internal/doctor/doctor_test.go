@@ -49,7 +49,7 @@ func healthy(t *testing.T) *rig {
 		t.Fatal(err)
 	}
 	t.Cleanup(func() { _ = os.RemoveAll(root) })
-	for _, d := range []string{"AS", "LD", "Logs"} {
+	for _, d := range []string{"AS", "LD", "LA", "Logs"} {
 		if err := os.Mkdir(filepath.Join(root, d), 0o755); err != nil {
 			t.Fatal(err)
 		}
@@ -59,7 +59,7 @@ func healthy(t *testing.T) *rig {
 	in := install.Installer{
 		Paths: install.Paths{
 			Support: support, Program: filepath.Join(support, "bin", "trapline"),
-			Plist: filepath.Join(root, "LD", "x.plist"), Logs: filepath.Join(root, "Logs", "Trapline"),
+			Plist: filepath.Join(root, "LD", "x.plist"), AgentPlist: filepath.Join(root, "LA", "a.plist"), Logs: filepath.Join(root, "Logs", "Trapline"),
 		},
 		Launchd: r.launchd, Owner: os.Getuid(), Group: os.Getgid(),
 	}
@@ -75,7 +75,7 @@ func healthy(t *testing.T) *rig {
 	if err := os.Chmod(socket.Path, 0o666); err != nil {
 		t.Fatal(err)
 	}
-	r.st = daemon.Status{Version: "v1", Build: "aa", Protected: true, Baits: 1, Started: time.Now(), Source: source.Health{State: source.StateHealthy}}
+	r.st = daemon.Status{Version: "v1", Build: "aa", Protected: true, Baits: 1, Agent: true, Started: time.Now(), Source: source.Health{State: source.StateHealthy}}
 	r.baits = []bait.CheckResult{{Entry: bait.Entry{Path: "w", Dir: true}}, {Entry: bait.Entry{Path: "w/seed"}}}
 	r.Options = Options{
 		Installer: in, Socket: socket, Version: "v1", Build: "aa",
@@ -94,7 +94,7 @@ func TestAllIsWell(t *testing.T) {
 			t.Errorf("%+v", c)
 		}
 	}
-	if len(got) != 9 {
+	if len(got) != 10 {
 		t.Errorf("%d checks", len(got))
 	}
 }
@@ -115,6 +115,16 @@ func TestProblems(t *testing.T) {
 		change func(r *rig)
 		want   []want // every check that isn't ok
 	}{
+		"no agent": {
+			func(r *rig) {
+				r.st.Agent, r.st.Problems = false, []daemon.Problem{{Code: daemon.ProblemAgent, Detail: "x"}}
+			},
+			[]want{{"alerts", Warn, "trapline install"}},
+		},
+		"agent's job changed": {
+			func(r *rig) { _ = os.WriteFile(r.Installer.AgentPlist, []byte("<plist/>"), 0o600) },
+			[]want{{"installed files", Warn, "trapline install"}},
+		},
 		"program missing": {func(r *rig) { _ = os.Remove(r.Installer.Program) }, []want{{"installed files", Fail, "trapline install"}}},
 		"program writable": {
 			func(r *rig) { _ = os.Chmod(r.Installer.Program, 0o777) },

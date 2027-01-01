@@ -22,6 +22,11 @@
       "why": "freezes and kills processes as root"
     },
     {
+      "pattern": "internal/agent/...",
+      "min": 90,
+      "why": "the only thing that shows alerts on this Mac; a mistake here means nobody notices"
+    },
+    {
       "pattern": "internal/bait/...",
       "min": 90,
       "why": "writes into the user's home directory as root; the safety rules live here (ADR 0007)"

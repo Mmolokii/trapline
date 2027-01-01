@@ -36,10 +36,14 @@ func liveInstallDeps() installDeps {
 	paths := install.Default()
 	paths.State = []string{config.DefaultPath, bait.DefaultManifestPath, daemon.DefaultGrantFile, socket.Path, socket.Path + ".lock"}
 	paths.LogFiles = append(daemonLog().Names(), audit.Default().Names()...)
+	var session install.Launchd
+	if uid, ok := darwin.ConsoleUser(); ok {
+		session = darwin.NewUserLaunchd(uid)
+	}
 	return installDeps{
 		euid:      os.Geteuid,
 		program:   os.Executable,
-		installer: install.Installer{Paths: paths, Launchd: darwin.NewLaunchd()},
+		installer: install.Installer{Paths: paths, Launchd: darwin.NewLaunchd(), Session: session},
 		manifest:  bait.DefaultManifestPath,
 		baits:     liveBaitsDeps(),
 		status:    askDaemon(socket),
@@ -65,7 +69,8 @@ func newInstallCommand(deps installDeps) *cobra.Command {
 		Use:   "install",
 		Short: "Run Trapline in the background, now and after every restart",
 		Long: `Copies this program into a folder only root can change, and has launchd run
-it as a daemon. Run it again to update an older version.
+it as a daemon, and as an agent that shows alerts to whoever logs in. Run it
+again to update an older version.
 
 It plants no decoys: see trapline baits plant.`,
 		Args: cobra.NoArgs,
@@ -91,8 +96,9 @@ func runInstall(ctx context.Context, w io.Writer, deps installDeps) error {
 		return err
 	}
 	defer func() { _ = f.Close() }()
-	if err := deps.installer.Install(f); err != nil {
-		return err
+	errAgent := deps.installer.Install(f)
+	if errAgent != nil && !errors.Is(errAgent, install.ErrAgent) {
+		return errAgent
 	}
 	fmt.Fprintf(w, "Installed %s\n", deps.installer.Program)
 
@@ -101,6 +107,9 @@ func runInstall(ctx context.Context, w io.Writer, deps installDeps) error {
 		return fmt.Errorf("it is installed, but the daemon doesn't answer: %w\nIts log is %s/%s", err, deps.installer.Logs, install.DaemonLog)
 	}
 	fmt.Fprintln(w, "The daemon is running.")
+	if errAgent != nil {
+		fmt.Fprintf(w, "\nAlerts won't appear until you log out and in again: %s\n", printable(errAgent.Error()))
+	}
 	if st.Source.Reason == source.ReasonFDAMissing {
 		fmt.Fprintf(w, `
 NOT PROTECTED: macOS doesn't let it see file activity yet.

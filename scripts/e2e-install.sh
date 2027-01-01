@@ -13,6 +13,7 @@ if [ "${GITHUB_ACTIONS:-}" != true ]; then
 fi
 
 label=io.github.mmolokii.trapline.daemon
+agent=gui/$(id -u)/io.github.mmolokii.trapline.agent
 support="/Library/Application Support/Trapline"
 manifest="$support/manifest.json"
 
@@ -56,6 +57,48 @@ sudo "$support/bin/trapline" doctor
 logs=$(sudo "$support/bin/trapline" logs)
 if grep 'trapline (PID' <<<"$logs"; then fail "the daemon took doctor for a thief"; fi
 
+echo "== the agent shows alerts"
+watched() { status | grep -q '"agent":true'; }
+agent_pid() { launchctl print "$agent" | awk '$1 == "pid" { print $3 }'; }
+within 20 "the agent" watched
+[ "$(ps -o uid= -p "$(agent_pid)" | tr -d ' ')" = "$(id -u)" ] || fail "the agent doesn't run as the user"
+launchctl bootout "$agent"
+unwatched() { ! watched; }
+within 60 "noticing that the agent is gone" unwatched
+"$support/bin/trapline" agent 2>"$RUNNER_TEMP/agent.log" &
+by_hand=$!
+within 20 "the agent started by hand" watched
+# How long from the touch, as Endpoint Security dates it, to the notification.
+decoys() {
+  sudo cat "$manifest" | python3 -c '
+import json, os, sys
+m = json.load(sys.stdin)
+paths = [os.path.join(m["home"], e["path"]) for b in m["baits"] for e in b["entries"]]
+print("\n".join(p for p in paths if os.path.isfile(p)))'
+}
+touched=0
+while IFS= read -r decoy; do
+  cat "$decoy" >/dev/null
+  touched=$((touched + 1))
+  sleep 2
+done < <(decoys | head -n 5)
+shown() { [ "$(grep -c 'msg=shown' "$RUNNER_TEMP/agent.log")" -ge "$touched" ]; }
+within 20 "$touched notifications" shown
+cat "$RUNNER_TEMP/agent.log"
+if grep -Eo 'after=.*' "$RUNNER_TEMP/agent.log" | grep -Ev '^after=[0-9.]+ms$'; then fail "a notification took a second or more"; fi
+kill "$by_hand"
+wait "$by_hand" || true
+
+echo "== killing the agent"
+launchctl bootstrap "gui/$(id -u)" "/Library/LaunchAgents/${agent##*/}.plist"
+within 20 "the agent again" watched
+old=$(agent_pid)
+kill -9 "$old"
+tampered() { sudo "$support/bin/trapline" logs | grep -q 'tampered (stop-agent)'; }
+within 20 "the record of the attempt" tampered
+back() { local p; p=$(agent_pid); [ -n "$p" ] && [ "$p" != "$old" ] && watched; }
+within 40 "a new agent" back
+
 echo "== a crash: launchd starts it again"
 # Fill the daemon's own log, so that it has to start a new part (#117).
 head -c 11000000 /dev/zero | sudo tee -a /Library/Logs/Trapline/daemon.log >/dev/null
@@ -71,6 +114,7 @@ sudo grep -q 'configuration loaded' /Library/Logs/Trapline/daemon.log || fail "t
 echo "== install again, as an update"
 sudo ./bin/trapline install
 within 20 "protection after the update" protected
+within 40 "the agent after the update" watched
 
 echo "== uninstall"
 sudo cat "$manifest" >"$RUNNER_TEMP/manifest.json"
@@ -78,6 +122,7 @@ sudo ./bin/trapline uninstall --purge
 left=$(scan)
 [ -z "$left" ] || fail "left behind: $left"
 if sudo launchctl print "system/$label" >/dev/null 2>&1; then fail "launchd still has the job"; fi
+if launchctl print "$agent" >/dev/null 2>&1; then fail "launchd still has the agent"; fi
 python3 - "$RUNNER_TEMP/manifest.json" <<'PY' || fail "decoys left behind"
 import json, os, sys
 m = json.load(open(sys.argv[1]))

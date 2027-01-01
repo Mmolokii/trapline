@@ -44,7 +44,7 @@ func (f *fakeLaunchd) Unload(string) error {
 func setup(t *testing.T) (Installer, *fakeLaunchd, string) {
 	t.Helper()
 	root := t.TempDir()
-	for _, d := range []string{"AS", "LD", "Logs"} {
+	for _, d := range []string{"AS", "LD", "LA", "Logs"} {
 		if err := os.Mkdir(filepath.Join(root, d), 0o755); err != nil {
 			t.Fatal(err)
 		}
@@ -54,7 +54,7 @@ func setup(t *testing.T) (Installer, *fakeLaunchd, string) {
 	return Installer{
 		Paths: Paths{
 			Support: support, Program: filepath.Join(support, "bin", "trapline"),
-			Plist: filepath.Join(root, "LD", "x.plist"), Logs: filepath.Join(root, "Logs", "Trapline"),
+			Plist: filepath.Join(root, "LD", "x.plist"), AgentPlist: filepath.Join(root, "LA", "a.plist"), Logs: filepath.Join(root, "Logs", "Trapline"),
 			State:    []string{filepath.Join(support, "config.yaml"), filepath.Join(support, "manifest.json")},
 			LogFiles: []string{DaemonLog, "audit.jsonl"},
 		},
@@ -110,8 +110,43 @@ func TestInstallAndUpdate(t *testing.T) {
 			t.Errorf("%s: %v, %v; want %v", p, fi.Mode(), err, mode)
 		}
 	}
-	if got := files(t, root); len(got) != 2 {
+	if got := files(t, root); len(got) != 3 {
 		t.Errorf("files left behind: %v", got)
+	}
+}
+
+// TestAgent: it starts after the daemon for the user at the screen, and a
+// problem with it doesn't stop anything else.
+func TestAgent(t *testing.T) {
+	in, l, root := setup(t)
+	session := &fakeLaunchd{atLoad: func() {
+		if !l.loaded {
+			t.Error("the agent started before the daemon")
+		}
+	}}
+	in.Session = session
+	for range 2 {
+		if err := in.Install(strings.NewReader("x")); err != nil {
+			t.Fatal(err)
+		}
+	}
+	load := "load " + AgentLabel + " a.plist"
+	if !slices.Equal(session.calls, []string{load, "unload", load}) {
+		t.Errorf("the user's launchd: %v", session.calls)
+	}
+	if fi, err := os.Lstat(in.AgentPlist); err != nil || fi.Mode() != 0o644 {
+		t.Errorf("the job: %v, %v", fi, err)
+	}
+
+	broken := errors.New("broken")
+	session.atLoad, session.loadErr = nil, broken
+	if err := in.Install(strings.NewReader("x")); !errors.Is(err, ErrAgent) || !errors.Is(err, broken) || !l.loaded {
+		t.Errorf("Install() = %v, daemon running: %v", err, l.loaded)
+	}
+	session.loaded, session.stopErr = true, broken
+	got, err := in.Uninstall(true, func() error { return nil }, "")
+	if err != nil || got[0].Err == nil || len(files(t, root)) != 0 {
+		t.Errorf("uninstall: %v, %+v, left %v", err, got, files(t, root))
 	}
 }
 
@@ -127,15 +162,26 @@ func TestPlist(t *testing.T) {
 			t.Errorf("no %q in\n%s", want, p)
 		}
 	}
+	ap := string(in.agentPlist())
+	for _, want := range []string{
+		"<string>" + AgentLabel + "</string>", "<string>/x/a&amp;b&lt;c&gt;/trapline</string>\n\t\t<string>agent</string>",
+		"<string>Aqua</string>", "<key>KeepAlive</key>\n\t<true/>", "<key>RunAtLoad</key>\n\t<true/>",
+	} {
+		if !strings.Contains(ap, want) {
+			t.Errorf("no %q in\n%s", want, ap)
+		}
+	}
 	if runtime.GOOS != "darwin" {
 		return
 	}
-	file := filepath.Join(t.TempDir(), "x.plist")
-	if err := os.WriteFile(file, []byte(p), 0o600); err != nil {
-		t.Fatal(err)
-	}
-	if out, err := exec.CommandContext(t.Context(), "/usr/bin/plutil", "-lint", file).CombinedOutput(); err != nil {
-		t.Errorf("plutil: %s", out)
+	for _, content := range []string{p, ap} {
+		file := filepath.Join(t.TempDir(), "x.plist")
+		if err := os.WriteFile(file, []byte(content), 0o600); err != nil {
+			t.Fatal(err)
+		}
+		if out, err := exec.CommandContext(t.Context(), "/usr/bin/plutil", "-lint", file).CombinedOutput(); err != nil {
+			t.Errorf("plutil: %s", out)
+		}
 	}
 }
 
@@ -153,6 +199,7 @@ func TestInstallRefusesUnsafeFolders(t *testing.T) {
 		"a file":             func(in *Installer, _ string) error { return os.WriteFile(in.Support, nil, 0o600) },
 		"the folder above":   func(_ *Installer, root string) error { return os.Chmod(filepath.Join(root, "AS"), 0o777) },
 		"the jobs folder":    func(_ *Installer, root string) error { return os.Chmod(filepath.Join(root, "LD"), 0o777) },
+		"the agents folder":  func(_ *Installer, root string) error { return os.Chmod(filepath.Join(root, "LA"), 0o777) },
 		"the logs folder":    func(in *Installer, root string) error { return os.Symlink(root, in.Logs) },
 		"belongs to someone": func(in *Installer, _ string) error { in.Owner += 12345; return nil },
 	} {
