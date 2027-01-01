@@ -1,9 +1,9 @@
 package bait
 
 // Chromium profile schemas and built-in rows, as written by Google Chrome
-// 158.0.8127.37 into a new profile on GitHub's macOS runner
-// (browser-reference.yml run 46577998230; recorded in
-// testdata/chromium/chrome-158.0.8127.37.json). Statements are in the order
+// 159.0.8154.59 into a new profile on GitHub's macOS runner
+// (browser-reference.yml run 53106772550; recorded in
+// testdata/chromium/chrome-159.0.8154.59.json). Statements are in the order
 // Chrome created them (rootpage order), so the file layout matches too.
 //
 // Update this file from a new reference run when Chrome changes a schema;
@@ -108,7 +108,7 @@ var keywordRows = []keywordRow{
 // webDataMeta are Web Data's meta rows other than the version rows.
 var webDataMeta = [][2]string{
 	{"Builtin Keyword Country", "21843"},
-	{"Builtin Keyword Version", "215"},
+	{"Builtin Keyword Version", "216"},
 	{"Is Prepopulated Engines Migration Enabled", "0"},
 	{"Starter Pack Keyword Version", "13"},
 }
