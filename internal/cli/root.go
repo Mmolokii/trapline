@@ -23,7 +23,8 @@ func NewRootCommand(out, errOut io.Writer) *cobra.Command {
 to open them. When a process does, Trapline identifies it, freezes it and
 tells you.
 
-Trapline is pre-alpha: its alerts have no buttons yet.
+Trapline is pre-alpha: its alerts have no buttons yet. Use trapline resume and
+trapline kill.
 See https://github.com/Mmolokii/trapline/blob/main/PROGRESS.md`,
 		SilenceUsage:  true,
 		SilenceErrors: true,
@@ -41,5 +42,7 @@ See https://github.com/Mmolokii/trapline/blob/main/PROGRESS.md`,
 	root.AddCommand(newUninstallCommand(liveInstallDeps()))
 	root.AddCommand(newStatusCommand(askDaemon(ipc.Default())))
 	root.AddCommand(newDoctorCommand(liveDoctorDeps()))
+	root.AddCommand(newResumeCommand(askToAct(ipc.Default())))
+	root.AddCommand(newKillCommand(askToAct(ipc.Default())))
 	return root
 }

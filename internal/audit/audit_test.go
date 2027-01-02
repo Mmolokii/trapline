@@ -144,6 +144,37 @@ func TestUnknownTimesAreLeftOut(t *testing.T) {
 	}
 }
 
+// A user's request is tied to its incident, has no times, and ends the
+// freeze for a daemon that restarts.
+func TestRequested(t *testing.T) {
+	inc := incident("i1")
+	p := event.Process{PID: 42, PIDVersion: 7, Executable: "/private/tmp/evil"}
+	frozen := NewAction(inc, respond.Outcome{Action: "freeze", Status: respond.StatusDone, Process: p, At: t0})
+	r := NewRequested(NewDetection(inc, policy.Decision{}), respond.Outcome{
+		Action: "resume", Status: respond.StatusDone, Method: respond.MethodSuspend, Process: p, At: t0.Add(time.Hour), Reason: "note",
+	})
+	want := Record{
+		V: 1, Time: t0.Add(time.Hour), Kind: KindAction, ID: "i1", Category: inc.Category, Decoy: inc.Decoy, Bait: inc.Bait, Process: p,
+		Action: &Action{Type: "resume", Status: respond.StatusDone, Method: respond.MethodSuspend, Reason: "note", Requested: true},
+	}
+	if !reflect.DeepEqual(r, want) {
+		t.Errorf("got  %+v\nwant %+v", r, want)
+	}
+	if b, err := json.Marshal(r); err != nil || strings.Contains(string(b), "_ms") || !strings.Contains(string(b), `"requested":true`) {
+		t.Errorf("%s, %v", b, err)
+	}
+	f := testFiles(t)
+	l := open(t, f)
+	for i, rec := range []Record{frozen, r} {
+		if err := l.Append(rec); err != nil {
+			t.Fatal(err)
+		}
+		if got, err := f.Frozen(); err != nil || len(got) != 1-i {
+			t.Errorf("after %s: %v, %v", rec.Action.Type, got, err)
+		}
+	}
+}
+
 func TestFilesArePrivate(t *testing.T) {
 	f := testFiles(t)
 	f.MaxSize = 1

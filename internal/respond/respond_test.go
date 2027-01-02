@@ -558,6 +558,46 @@ func TestRespondWhenTheOffenderIsGone(t *testing.T) {
 	}
 }
 
+func TestFrozen(t *testing.T) {
+	a, b := evil(42), evil(41)
+	r, _, _ := setup(a, b)
+	if got := r.Frozen(); len(got) != 0 {
+		t.Errorf("at first: %v", got)
+	}
+	r.freezeFor(a, "i1")
+	time.Sleep(time.Millisecond)
+	r.freezeFor(b, "i2")
+	if got := r.Frozen(); !slices.Equal(got, []Frozen{{a, "i1"}, {b, "i2"}}) {
+		t.Errorf("both: %+v", got)
+	}
+	r.Resume(a)
+	if got := r.Frozen(); !slices.Equal(got, []Frozen{{b, "i2"}}) || r.Holds("i1") || !r.Holds("i2") {
+		t.Errorf("one: %+v", got)
+	}
+}
+
+func TestTidy(t *testing.T) {
+	here, gone, reused, unknown := evil(41), evil(42), evil(43), evil(44)
+	r, f, _ := setup(here, gone, reused, unknown)
+	for _, p := range []event.Process{here, gone, reused, unknown} {
+		r.Freeze(p)
+	}
+	delete(f.procs, 42)
+	f.procs[43].Process.PIDVersion++
+	r.Tidy()
+	var pids []int
+	for _, p := range r.Frozen() {
+		pids = append(pids, p.Process.PID)
+	}
+	if slices.Sort(pids); !slices.Equal(pids, []int{41, 44}) {
+		t.Errorf("remembers %v", pids)
+	}
+	f.inspectErr = errors.New("no answer")
+	if r.Tidy(); len(r.Frozen()) != 2 {
+		t.Error("forgot processes it couldn't look up")
+	}
+}
+
 func TestRestore(t *testing.T) {
 	p := evil(50)
 	since := t0.Add(time.Hour)

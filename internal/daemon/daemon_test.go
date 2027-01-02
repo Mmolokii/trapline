@@ -32,6 +32,8 @@ type fakeOS struct {
 	mu    sync.Mutex
 	procs map[int]*respond.Live
 	panic int // looking this PID up panics
+
+	unkillable bool
 }
 
 func (f *fakeOS) add(ps ...event.Process) {
@@ -61,9 +63,21 @@ func (f *fakeOS) set(pid int, suspended bool) error {
 	return nil
 }
 
-func (f *fakeOS) Suspend(pid int) error                    { return f.set(pid, true) }
-func (f *fakeOS) Unsuspend(pid int) error                  { return f.set(pid, false) }
-func (f *fakeOS) Signal(int, uint32, respond.Signal) error { return errors.New("not expected") }
+func (f *fakeOS) Suspend(pid int) error   { return f.set(pid, true) }
+func (f *fakeOS) Unsuspend(pid int) error { return f.set(pid, false) }
+
+func (f *fakeOS) Signal(pid int, _ uint32, s respond.Signal) error {
+	if s != respond.SignalKill {
+		return errors.New("not expected")
+	}
+	f.mu.Lock()
+	defer f.mu.Unlock()
+	if f.unkillable {
+		return errors.New("not permitted")
+	}
+	delete(f.procs, pid)
+	return nil
+}
 
 func (f *fakeOS) frozen(pid int) bool {
 	l, err := f.Inspect(pid)

@@ -64,7 +64,7 @@ It starts a new file at 10 MB. The 5 older ones are `daemon.log.1` (the newest) 
 
 ## A program I trust was frozen
 
-A frozen app stays open but doesn't react. See what happened, and note the PID:
+A frozen app stays open but doesn't react. See what happened, and note the incident:
 
 ```bash
 sudo trapline logs --since 1h
@@ -72,19 +72,23 @@ sudo trapline logs --since 1h
 
 **Is it really a mistake?** You may have opened a decoy yourself: three are in `~/Downloads` (`Chrome Passwords.csv`, `github-recovery-codes.txt` and `Passwords.kdbx`), where opening one only raises an alert. Apart from that, nothing on your Mac has a reason to open a decoy, except programs that read everything: backups, antivirus, search, sync tools and disk analysers. If a program you just downloaded did it, assume the worst: leave it frozen or kill it, and don't type passwords.
 
-**To get the program back**, there is no `trapline resume` yet ([#33](https://github.com/Mmolokii/trapline/issues/33)). Until then, end it and open it again. **You lose what wasn't saved in it.** First check that the PID is still that program:
+**To get the program back**, resume the incident. Its ID is in the log's second column. The program carries on where it was stopped:
 
 ```bash
-ps -p <PID> -o pid,lstart,comm
+sudo trapline resume <incident>
 ```
+
+**To end it instead**, which loses what wasn't saved in it:
 
 ```bash
-sudo kill -9 <PID>
+sudo trapline kill <incident>
 ```
 
-An ordinary `kill` does nothing, because a frozen process can't answer it. Don't try `kill -CONT`: it counts as tampering, so Trapline freezes the process again, and possibly the one that sent it.
+If a parent of the program was already frozen for an earlier incident, it stays frozen until you resume that one. After the daemon has restarted, `kill` only reaches programs that are still frozen.
 
-**To keep it from happening again**, there is no `trapline allow` yet either ([#33](https://github.com/Mmolokii/trapline/issues/33)). For now you can:
+Both need `sudo`, so that malware can't resume itself. Don't try `kill -CONT`: it counts as tampering, so Trapline freezes the process again, and possibly the one that sent it.
+
+**To keep it from happening again**, there is no `trapline allow` yet ([#33](https://github.com/Mmolokii/trapline/issues/33)). For now you can:
 
 - stay in `learning` mode, which freezes only programs that are unsigned or not notarized by Apple;
 - leave out the kind of decoy it opened, with `baits.categories` in [config.yaml](configuration.md), then remove and plant the decoys again;

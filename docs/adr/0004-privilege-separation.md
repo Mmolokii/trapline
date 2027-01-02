@@ -1,6 +1,6 @@
 # 0004. Root daemon, unprivileged agent and CLI, joined by one authenticated Unix socket
 
-- **Status:** Accepted
+- **Status:** Accepted. Who may make changes: superseded by [0015](0015-only-root-may-change-anything.md)
 - **Date:** 2026-11-29
 - **Milestone:** M0 (implemented in M5)
 

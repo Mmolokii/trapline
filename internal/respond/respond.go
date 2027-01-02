@@ -8,11 +8,14 @@
 package respond
 
 import (
+	"cmp"
 	"context"
 	"errors"
 	"fmt"
 	"log/slog"
+	"maps"
 	"os"
+	"slices"
 	"sync"
 	"time"
 
@@ -120,6 +123,7 @@ type Responder struct {
 // is still remembered, so the next attempt to wake it is noticed and the
 // freeze tried again.
 type freeze struct {
+	process  event.Process
 	method   Method    // empty if it isn't known to be frozen
 	incident string    // the incident it was frozen for, if any
 	since    time.Time // just before it was frozen
@@ -135,13 +139,57 @@ func (r *Responder) frozenBy(p event.Process) (freeze, bool) {
 func (r *Responder) remember(p event.Process, f freeze) {
 	r.frozenMu.Lock()
 	defer r.frozenMu.Unlock()
+	f.process = p
 	r.frozen[key{p.PID, p.PIDVersion}] = f
+}
+
+// Frozen is a process Trapline froze and hasn't let go.
+type Frozen struct {
+	Process  event.Process
+	Incident string // what it was frozen for, if anything
+}
+
+// Frozen returns the processes that are frozen now, the first one first.
+// Some may have exited, and some freezes may have failed.
+func (r *Responder) Frozen() []Frozen {
+	r.frozenMu.Lock()
+	defer r.frozenMu.Unlock()
+	all := slices.SortedFunc(maps.Values(r.frozen), func(a, b freeze) int {
+		return cmp.Or(a.since.Compare(b.since), cmp.Compare(a.process.PID, b.process.PID))
+	})
+	out := make([]Frozen, len(all))
+	for i, f := range all {
+		out[i] = Frozen{f.process, f.incident}
+	}
+	return out
 }
 
 func (r *Responder) forget(p event.Process) {
 	r.frozenMu.Lock()
 	defer r.frozenMu.Unlock()
 	delete(r.frozen, key{p.PID, p.PIDVersion})
+}
+
+// Holds reports whether a process is frozen for an incident.
+func (r *Responder) Holds(incident string) bool {
+	r.frozenMu.Lock()
+	defer r.frozenMu.Unlock()
+	for _, f := range r.frozen {
+		if f.incident == incident {
+			return true
+		}
+	}
+	return false
+}
+
+// Tidy forgets the processes that have exited. It holds up no action.
+func (r *Responder) Tidy() {
+	for _, f := range r.Frozen() {
+		live, err := r.os.Inspect(f.Process.PID)
+		if errors.Is(err, detect.ErrNoProcess) || err == nil && live.Process.PIDVersion != f.Process.PIDVersion {
+			r.forget(f.Process)
+		}
+	}
 }
 
 // New returns a Responder that never acts on the processes self recognises.

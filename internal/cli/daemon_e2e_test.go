@@ -96,25 +96,55 @@ func TestE2EDaemon(t *testing.T) {
 	if err := thief.Start(); err != nil {
 		t.Fatal(err)
 	}
+	gone := make(chan struct{})
+	go func() { defer close(gone); _ = thief.Wait() }()
 	t.Cleanup(func() {
 		_ = thief.Process.Kill()
 		_ = deps.platform.Unsuspend(thief.Process.Pid)
-		_ = thief.Wait()
+		<-gone
 	})
 	await(t, "the incident", func() bool { return status().Incidents == 1 })
 	if l, err := deps.platform.Inspect(thief.Process.Pid); err != nil || !l.Suspended {
 		t.Errorf("it isn't frozen: %+v, %v", l, err)
 	}
 	t.Logf("status: %+v", status())
+
+	// Let it go, then end it, as a user would (#33).
+	records := func() (recs []audit.Record) {
+		if _, err := deps.audit.Read(func(r audit.Record, _ []byte) error { recs = append(recs, r); return nil }); err != nil {
+			t.Fatal(err)
+		}
+		return recs
+	}
+	await(t, "the records", func() bool { return len(records()) == 2 })
+	var out bytes.Buffer
+	id := records()[0].ID[:8]
+	if err := runAct(ctx, &out, askToAct(deps.socket), daemon.MethodResume, id); err != nil {
+		t.Errorf("resume: %v", err)
+	}
+	if l, err := deps.platform.Inspect(thief.Process.Pid); err != nil || l.Suspended {
+		t.Errorf("it isn't running again: %+v, %v", l, err)
+	}
+	if err := runAct(ctx, &out, askToAct(deps.socket), daemon.MethodKill, id); err != nil {
+		t.Errorf("kill: %v", err)
+	}
+	select {
+	case <-gone:
+	case <-time.After(5 * time.Second):
+		t.Error("it wasn't ended")
+	}
+	t.Logf("%s", out.String())
 	stop()
 
-	var recs []audit.Record
-	if _, err := deps.audit.Read(func(r audit.Record, _ []byte) error { recs = append(recs, r); return nil }); err != nil {
-		t.Fatal(err)
-	}
-	if len(recs) != 2 || recs[0].Process.PID != thief.Process.Pid || recs[0].Bait != event.CanonicalPath(filepath.Join(dir, name)) ||
+	recs := records()
+	if len(recs) != 4 || recs[0].Process.PID != thief.Process.Pid || recs[0].Bait != event.CanonicalPath(filepath.Join(dir, name)) ||
 		recs[1].Action == nil || recs[1].Action.Status != respond.StatusDone {
 		t.Fatalf("records: %+v", recs)
+	}
+	for i, action := range []string{"resume", "kill"} {
+		if a := recs[2+i].Action; a == nil || a.Type != action || a.Status != respond.StatusDone || !a.Requested {
+			t.Errorf("%s: %+v", action, recs[2+i])
+		}
 	}
 	t.Logf("%s by %s: %s with %s, %.1f ms after the open", recs[0].Detection.Kind, recs[0].Process.SigningID, recs[1].Action.Type, recs[1].Action.Method, recs[1].Action.LatencyMS)
 }

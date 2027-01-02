@@ -120,6 +120,9 @@ func row(r audit.Record) string {
 	case r.Action != nil:
 		what, result = r.Action.Type, string(r.Action.Status)
 		detail = fmt.Sprintf("%.1f ms after the touch", r.Action.LatencyMS)
+		if r.Action.Requested {
+			detail = "asked for with trapline " + r.Action.Type
+		}
 		if r.Action.Method != "" {
 			detail = string(r.Action.Method) + ", " + detail
 		}
