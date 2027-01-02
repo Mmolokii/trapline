@@ -84,6 +84,8 @@ sudo trapline resume <incident>
 sudo trapline kill <incident>
 ```
 
+If a parent of the program was already frozen for an earlier incident, it stays frozen until you resume that one. After the daemon has restarted, `kill` only reaches programs that are still frozen.
+
 Both need `sudo`, so that malware can't resume itself. Don't try `kill -CONT`: it counts as tampering, so Trapline freezes the process again, and possibly the one that sent it.
 
 **To keep it from happening again**, there is no `trapline allow` yet ([#33](https://github.com/Mmolokii/trapline/issues/33)). For now you can:

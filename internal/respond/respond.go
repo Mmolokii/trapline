@@ -170,6 +170,28 @@ func (r *Responder) forget(p event.Process) {
 	delete(r.frozen, key{p.PID, p.PIDVersion})
 }
 
+// Holds reports whether a process is frozen for an incident.
+func (r *Responder) Holds(incident string) bool {
+	r.frozenMu.Lock()
+	defer r.frozenMu.Unlock()
+	for _, f := range r.frozen {
+		if f.incident == incident {
+			return true
+		}
+	}
+	return false
+}
+
+// Tidy forgets the processes that have exited. It holds up no action.
+func (r *Responder) Tidy() {
+	for _, f := range r.Frozen() {
+		live, err := r.os.Inspect(f.Process.PID)
+		if errors.Is(err, detect.ErrNoProcess) || err == nil && live.Process.PIDVersion != f.Process.PIDVersion {
+			r.forget(f.Process)
+		}
+	}
+}
+
 // New returns a Responder that never acts on the processes self recognises.
 func New(p Platform, self *policy.Self, log *slog.Logger) *Responder {
 	return &Responder{os: p, self: self, log: log, own: os.Getpid(), frozen: map[key]freeze{}, checking: map[key]bool{}}

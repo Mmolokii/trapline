@@ -321,13 +321,14 @@ func (d *Daemon) handle(ctx context.Context, j job) {
 	// No paths: they hold the user's name. The audit log has them.
 	d.log.Info("incident", "id", inc.ID, "decoy", inc.Decoy, "kind", inc.Kind, "pid", inc.Process.PID, "action", verdict.Action, "reason", verdict.Reason)
 	detection := audit.NewDetection(inc, verdict)
-	d.incidents.add(detection, d.responder.Frozen)
 	d.record(detection)
 	actions := make([]audit.Record, len(outcomes))
 	for i, o := range outcomes {
 		actions[i] = audit.NewAction(inc, o)
 		d.record(actions[i])
 	}
+	// Only now, so that a user's request is logged after what it undoes.
+	d.incidents.add(detection, d.responder.Holds)
 	if verdict.Action == policy.ActionObserve {
 		return
 	}
@@ -352,7 +353,7 @@ func (d *Daemon) restore() {
 		err := d.responder.Restore(r.Process, r.Action.Method, r.ID, r.Time)
 		switch {
 		case err == nil:
-			d.incidents.add(r, d.responder.Frozen)
+			d.incidents.add(r, d.responder.Holds)
 			d.log.Info("still frozen since before the restart", "pid", r.Process.PID, "id", r.ID)
 		case errors.Is(err, respond.ErrRunning):
 			d.log.Warn("a process that Trapline froze was woken while the daemon wasn't running", "pid", r.Process.PID, "id", r.ID)
@@ -370,10 +371,17 @@ func (d *Daemon) reloadLoop(ctx context.Context) {
 		case <-t.C:
 			d.guard("reload", d.reload)
 			d.guard("grant", d.noteGrant)
+			d.guard("tidy", d.tidy)
 		case <-ctx.Done():
 			return
 		}
 	}
+}
+
+// tidy forgets frozen processes that have exited, and what was kept for them.
+func (d *Daemon) tidy() {
+	d.responder.Tidy()
+	d.incidents.tidy(d.responder.Frozen())
 }
 
 // reload watches the baits the manifest lists now. If it can't be read, the

@@ -226,6 +226,7 @@ M2's definition of done is met: five categories planted on a real Mac, remove le
   - **They take an incident, not a PID**, and reach only the process that touched the decoy and those frozen for it. PID and pidversion are checked again.
   - **Only root may ask**, and the daemon checks it. `status` still works without `sudo`.
   - **In the audit log** with `requested: true`, so a restarted daemon knows that the process was let go.
+  - **Live**: the daemon's live test now resumes and ends the process it froze. Not run on a real Mac yet
   - **Still to come**: `trapline allow`
 - **#31**: `trapline daemon` (`internal/daemon`) connects everything: a touched decoy is now noticed, its process frozen, and both recorded.
   - **Freeze first**, then the log. Eight workers, so one slow check with Apple delays nobody else.

@@ -3,12 +3,14 @@ package daemon
 import (
 	"context"
 	"encoding/json"
+	"errors"
 	"regexp"
 	"slices"
 	"strings"
 	"sync"
 
 	"github.com/Mmolokii/trapline/internal/audit"
+	"github.com/Mmolokii/trapline/internal/detect"
 	"github.com/Mmolokii/trapline/internal/event"
 	"github.com/Mmolokii/trapline/internal/ipc"
 	"github.com/Mmolokii/trapline/internal/respond"
@@ -42,35 +44,67 @@ type ActedProcess struct {
 	Executable string         `json:"executable"`
 	Status     respond.Status `json:"status"`
 	Reason     string         `json:"reason,omitempty"`
+	// PIDInUse means that the process is gone but its PID isn't: another one
+	// has it, or the process replaced itself with another program.
+	PIDInUse bool `json:"pid_in_use,omitempty"`
 }
 
 var incidentID = regexp.MustCompile(`^[0-9a-f]{8,32}$`)
 
-// maxIncidents is how many incidents a user can still refer to. Those with a
-// frozen process are kept beyond that.
-const maxIncidents = 1000
+// How many incidents a user can still refer to: the last ones, and older ones
+// that a process is still frozen for.
+const (
+	maxRecent = 1000
+	maxHeld   = 4000
+)
 
 // incidents are the ones since the start, and the older ones that a process
 // is still frozen for.
 type incidents struct {
-	mu    sync.Mutex
-	known []audit.Record // oldest first
+	mu     sync.Mutex
+	recent []audit.Record // both oldest first
+	held   []audit.Record
 }
 
 // add remembers r, which is a detection or, for an older incident, a freeze.
-func (i *incidents) add(r audit.Record, frozen func() []respond.Frozen) {
+// holds says whether a process is frozen for an incident.
+func (i *incidents) add(r audit.Record, holds func(id string) bool) {
+	r.Detection, r.Decision, r.Action = nil, nil, nil // not needed, and they can be long
 	i.mu.Lock()
 	defer i.mu.Unlock()
-	i.known = append(i.known, r)
-	if len(i.known) <= maxIncidents {
+	i.recent = append(i.recent, r)
+	if len(i.recent) <= maxRecent {
 		return
 	}
-	keep := frozen()
-	if n := slices.IndexFunc(i.known, func(k audit.Record) bool {
-		return !slices.ContainsFunc(keep, func(f respond.Frozen) bool { return f.Incident == k.ID })
-	}); n >= 0 {
-		i.known = slices.Delete(i.known, n, n+1)
+	oldest := i.recent[0]
+	i.recent = slices.Delete(i.recent, 0, 1)
+	if !holds(oldest.ID) {
+		return
 	}
+	if i.held = append(i.held, oldest); len(i.held) > maxHeld {
+		i.held = slices.Delete(i.held, 0, 1)
+	}
+}
+
+// tidy forgets older incidents that nothing is frozen for any more.
+func (i *incidents) tidy(frozen []respond.Frozen) {
+	still := make(map[string]bool, len(frozen))
+	for _, f := range frozen {
+		still[f.Incident] = true
+	}
+	i.mu.Lock()
+	defer i.mu.Unlock()
+	i.held = slices.DeleteFunc(i.held, func(r audit.Record) bool { return !still[r.ID] })
+}
+
+// touchedBy reports whether id is an incident in which p touched the decoy.
+func (i *incidents) touchedBy(id string, p event.Process) bool {
+	i.mu.Lock()
+	defer i.mu.Unlock()
+	is := func(r audit.Record) bool {
+		return r.ID == id && r.Kind == audit.KindDetection && sameProcess(r.Process, p)
+	}
+	return slices.ContainsFunc(i.recent, is) || slices.ContainsFunc(i.held, is)
 }
 
 // find returns the incident whose ID starts with id.
@@ -81,7 +115,7 @@ func (i *incidents) find(id string) (audit.Record, error) {
 	i.mu.Lock()
 	defer i.mu.Unlock()
 	var found audit.Record
-	for _, r := range i.known {
+	for _, r := range slices.Concat(i.held, i.recent) {
 		switch {
 		case !strings.HasPrefix(r.ID, id) || r.ID == found.ID:
 		case found.ID != "":
@@ -131,13 +165,13 @@ func (d *Daemon) incident(params json.RawMessage) (audit.Record, []event.Process
 	for _, f := range all {
 		// A process that touches two decoys is two incidents, but it and the
 		// ones that started it are frozen for the first.
-		if f.Incident != "" && sameProcess(f.Process, r.Process) {
+		if f.Incident != "" && sameProcess(f.Process, r.Process) && d.incidents.touchedBy(f.Incident, r.Process) {
 			ids = append(ids, f.Incident)
 		}
 	}
 	var frozen []event.Process
 	for _, f := range all {
-		if slices.Contains(ids, f.Incident) {
+		if slices.Contains(ids, f.Incident) || sameProcess(f.Process, r.Process) {
 			frozen = append(frozen, f.Process)
 		}
 	}
@@ -151,7 +185,12 @@ func (d *Daemon) act(r audit.Record, processes []event.Process, do func(event.Pr
 	for _, p := range processes {
 		o := do(p)
 		d.record(audit.NewRequested(r, o))
-		out.Processes = append(out.Processes, ActedProcess{PID: p.PID, Executable: p.Executable, Status: o.Status, Reason: o.Reason})
+		a := ActedProcess{PID: p.PID, Executable: p.Executable, Status: o.Status, Reason: o.Reason}
+		if o.Status == respond.StatusExited {
+			_, err := d.o.Platform.Inspect(p.PID)
+			a.PIDInUse = !errors.Is(err, detect.ErrNoProcess)
+		}
+		out.Processes = append(out.Processes, a)
 	}
 	return out
 }

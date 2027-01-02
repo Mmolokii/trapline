@@ -36,6 +36,9 @@ func newResumeCommand(act actFunc) *cobra.Command {
 		Long: `Lets every process run again that was frozen for an incident. Its ID is in
 sudo trapline logs. The start of it, as shown there, is enough.
 
+A parent that was already frozen for an earlier incident stays frozen: resume
+that one too.
+
 Only do this if you know the program. It carries on where it was stopped, and
 Trapline may freeze it again if it touches another decoy.
 
@@ -54,6 +57,9 @@ func newKillCommand(act actFunc) *cobra.Command {
 		Long: `Ends the process that touched the decoy, frozen or not, and every other one
 that was frozen for the incident. Its ID is in sudo trapline logs. The start of
 it, as shown there, is enough.
+
+After the daemon has restarted, it only knows the processes that are still
+frozen.
 
 What the program hadn't saved is lost. Its files stay where they are, so it can
 be started again.
@@ -82,7 +88,7 @@ func runAct(ctx context.Context, w io.Writer, act actFunc, method, incident stri
 	case err != nil:
 		return err
 	case len(a.Processes) == 0:
-		return fmt.Errorf("nothing is frozen for incident %s", printable(incident))
+		return fmt.Errorf("nothing is frozen for incident %s; if its program is, that was for an earlier one (see sudo trapline logs)", printable(incident))
 	}
 	done, failed := "Resumed", "resume"
 	if method == daemon.MethodKill {
@@ -95,6 +101,11 @@ func runAct(ctx context.Context, w io.Writer, act actFunc, method, incident stri
 		case respond.StatusDone:
 			fmt.Fprintf(w, "%s %s.\n", done, name)
 		case respond.StatusExited:
+			if p.PIDInUse {
+				ok = false
+				fmt.Fprintf(w, "Couldn't %s %s: that PID is another program now. It may be the same one, which replaced itself: see ps -p %d.\n", failed, name, p.PID)
+				break
+			}
 			fmt.Fprintf(w, "%s has already exited.\n", name)
 		default:
 			ok = false

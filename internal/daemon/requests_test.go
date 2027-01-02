@@ -19,6 +19,7 @@ import (
 	"github.com/Mmolokii/trapline/internal/detect"
 	"github.com/Mmolokii/trapline/internal/event"
 	"github.com/Mmolokii/trapline/internal/ipc"
+	"github.com/Mmolokii/trapline/internal/policy"
 	"github.com/Mmolokii/trapline/internal/respond"
 )
 
@@ -45,10 +46,14 @@ func caught(t *testing.T, p event.Process, change func(*Options)) (*rig, string)
 	r.emit(opens(p, seed))
 	within(t, "the incident", func() bool { return len(r.audit.all()) > 0 && r.Status().Incidents == 1 })
 	id := r.audit.all()[0].ID
-	if r.o.Config.Mode == config.ModeEnforcing {
-		within(t, "the freeze", func() bool { return len(r.audit.all()) == 2 })
-	}
+	r.knows(t, id)
 	return r, id
+}
+
+// knows waits until the daemon has dealt with an incident.
+func (r *rig) knows(t *testing.T, id string) {
+	t.Helper()
+	within(t, "the incident's end", func() bool { _, err := r.incidents.find(id); return err == nil })
 }
 
 func statuses(a Acted) (out []string) {
@@ -190,7 +195,7 @@ func TestKillSparesTheNextOwnerOfThePID(t *testing.T) {
 	next := thief(5)
 	next.PIDVersion++
 	r.os.add(next)
-	if a, err := r.ask(MethodKill, id); err != nil || !slices.Equal(statuses(a), []string{"5 exited"}) {
+	if a, err := r.ask(MethodKill, id); err != nil || !slices.Equal(statuses(a), []string{"5 exited"}) || !a.Processes[0].PIDInUse {
 		t.Errorf("%+v, %v", a, err)
 	}
 	if _, err := r.os.Inspect(5); err != nil {
@@ -225,6 +230,7 @@ func TestTwoIncidentsOfOneProcess(t *testing.T) {
 	if second == first {
 		t.Fatal("one incident")
 	}
+	r.knows(t, second)
 	if a, err := r.ask(MethodResume, second); err != nil || a.Incident != second || !slices.Equal(statuses(a), []string{"5 done"}) {
 		t.Errorf("%+v, %v", a, err)
 	}
@@ -269,7 +275,7 @@ func TestResumeAfterARestart(t *testing.T) {
 
 func TestWhichIncident(t *testing.T) {
 	var i incidents
-	none := func() []respond.Frozen { return nil }
+	none := func(string) bool { return false }
 	for _, id := range []string{"aaaaaaaa1111", "aaaaaaaa2222", "bbbbbbbb1111", "bbbbbbbb1111"} { // one was frozen twice
 		i.add(audit.Record{ID: id}, none)
 	}
@@ -296,20 +302,77 @@ func TestWhichIncident(t *testing.T) {
 	}
 }
 
-// A flood must not push out an incident that something is still frozen for.
 func TestIncidentsAreBounded(t *testing.T) {
+	id := func(n int) string { return fmt.Sprintf("%08x", n) }
+	knows := func(i *incidents, n int) bool { _, err := i.find(id(n)); return err == nil }
+
+	// Older ones stay only if something is frozen for them, until it isn't.
 	var i incidents
-	frozen := func() []respond.Frozen { return []respond.Frozen{{Incident: "00000000"}} }
-	for n := range maxIncidents + 50 {
-		i.add(audit.Record{ID: fmt.Sprintf("%08x", n)}, frozen)
+	for n := range maxRecent + 50 {
+		i.add(audit.Record{ID: id(n)}, func(s string) bool { return s == id(0) || s == id(1) })
 	}
-	if len(i.known) != maxIncidents {
-		t.Errorf("%d known", len(i.known))
+	if !knows(&i, 0) || !knows(&i, 1) || knows(&i, 2) || !knows(&i, 50) || !knows(&i, maxRecent+49) {
+		t.Errorf("%d recent, %d held", len(i.recent), len(i.held))
 	}
-	for id, want := range map[string]bool{"00000000": true, "00000001": false, fmt.Sprintf("%08x", maxIncidents+49): true} {
-		if _, err := i.find(id); (err == nil) != want {
-			t.Errorf("%s: %v", id, err)
+	i.tidy([]respond.Frozen{{Incident: id(1)}})
+	if knows(&i, 0) || !knows(&i, 1) || !knows(&i, 50) {
+		t.Error("tidied the wrong ones")
+	}
+
+	// If all are, the newest one still isn't forgotten.
+	i = incidents{}
+	const all = maxRecent + maxHeld
+	for n := range all + 5 {
+		i.add(audit.Record{ID: id(n)}, func(string) bool { return true })
+		if n%500 == 0 && !knows(&i, n) {
+			t.Fatalf("forgot %d at once", n)
 		}
+	}
+	if len(i.recent) != maxRecent || len(i.held) != maxHeld || knows(&i, 4) || !knows(&i, 5) || !knows(&i, all+4) {
+		t.Errorf("%d recent, %d held", len(i.recent), len(i.held))
+	}
+}
+
+// What exited by itself isn't kept.
+func TestTidy(t *testing.T) {
+	r, _ := caught(t, thief(5), nil)
+	r.tidy()
+	if len(r.responder.Frozen()) != 1 {
+		t.Error("forgot a frozen process")
+	}
+	r.os.mu.Lock()
+	delete(r.os.procs, 5)
+	r.os.mu.Unlock()
+	within(t, "the daemon to forget it", func() bool { return len(r.responder.Frozen()) == 0 })
+}
+
+// The process that touched the decoy was frozen before, as the parent of
+// another one. Only it belongs to the second incident.
+func TestAParentThatIsCaughtToo(t *testing.T) {
+	r, _ := caught(t, thief(5), nil)
+	child, parent := thief(7), thief(8)
+	r.os.add(child, parent)
+	inc := detect.Incident{ID: "aaaaaaaaaaaaaaaa", Process: child, Ancestry: []detect.Ancestor{{PID: 8}}}
+	freeze := func(event.Process) policy.Decision { return policy.Decision{Action: policy.ActionFreeze} }
+	r.responder.Respond(inc, config.FreezeUntrustedAncestors, freeze)
+	if !r.os.frozen(7) || !r.os.frozen(8) {
+		t.Fatal("not frozen")
+	}
+	r.incidents.add(audit.NewDetection(inc, policy.Decision{}), r.responder.Holds)
+	r.incidents.add(audit.NewDetection(detect.Incident{ID: "bbbbbbbbbbbbbbbb", Process: parent}, policy.Decision{}), r.responder.Holds)
+	if a, err := r.ask(MethodResume, "bbbbbbbb"); err != nil || !slices.Equal(statuses(a), []string{"8 done"}) {
+		t.Errorf("%+v, %v", a, err)
+	}
+	if !r.os.frozen(7) {
+		t.Error("the child was touched")
+	}
+
+	// The child's own second incident does lead to its parent.
+	r.incidents.add(audit.NewDetection(detect.Incident{ID: "cccccccccccccccc", Process: child}, policy.Decision{}), r.responder.Holds)
+	r.responder.Respond(inc, config.FreezeUntrustedAncestors, freeze)
+	a, err := r.ask(MethodResume, "cccccccc")
+	if got := statuses(a); err != nil || len(got) != 2 || r.os.frozen(7) || r.os.frozen(8) {
+		t.Errorf("%v, %v", got, err)
 	}
 }
 
