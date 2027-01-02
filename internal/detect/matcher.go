@@ -9,6 +9,7 @@ import (
 	"slices"
 	"strings"
 	"sync"
+	"time"
 
 	"github.com/Mmolokii/trapline/internal/event"
 )
@@ -104,6 +105,23 @@ const MaxDerivatives = 4096
 
 type devIno struct{ dev, ino uint64 }
 
+type paths struct{ src, dst string }
+
+// half is what the second event of a swap must look like. macOS reports one
+// swap (renamex_np) as two renames, a onto b and b onto a, and both say which
+// files were where before it. So the second is no new swap, and proves that
+// the first was one. Swapping them back gives other inodes at those paths.
+type half struct {
+	file, dest  devIno
+	pid         int
+	pidver      uint32
+	at          time.Time
+	overwritten *Bait // the bait that the first seemed to overwrite with another file
+}
+
+// halfWindow is how far apart the two can be. One system call makes both.
+const halfWindow = time.Second
+
 // Matcher holds the bait indexes. It is safe for concurrent use.
 type Matcher struct {
 	mu          sync.Mutex
@@ -116,8 +134,11 @@ type Matcher struct {
 	// swapped, the bait is now at Path, where that file was. If it was
 	// overwritten, no file has its inode any more. The event is the same, so
 	// these count only once their inode is seen. order is oldest first.
-	swapped        map[devIno]Bait
-	order          []devIno
+	swapped map[devIno]Bait
+	order   []devIno
+	// halves are the renames whose mirror image may follow (half).
+	halves         map[paths]half
+	halfOrder      []paths
 	maxDerivatives int
 }
 
@@ -125,7 +146,7 @@ type Matcher struct {
 // an absolute path are skipped; a bait without an inode is indexed by path
 // only.
 func New(baits []Bait) *Matcher {
-	m := &Matcher{maxDerivatives: MaxDerivatives}
+	m := &Matcher{maxDerivatives: MaxDerivatives, halves: map[paths]half{}}
 	m.Replace(baits)
 	return m
 }
@@ -373,6 +394,9 @@ func (m *Matcher) Match(e event.Event) []Hit {
 	if e.Op.HasDest() {
 		dst = event.CanonicalPath(e.DestPath)
 	}
+	if e.Op == event.OpRename && m.secondHalf(e, src, dst) {
+		return nil
+	}
 	// Look the destination up before the source updates the index: a copy
 	// of a bait makes its destination a derivative, and that must not read
 	// as something landing on a bait.
@@ -383,12 +407,16 @@ func (m *Matcher) Match(e event.Event) []Hit {
 		landed, onBait = m.lookup(dst, was)
 	}
 	var hits []Hit
+	var overwritten *Bait
 	if b, ok := m.lookup(src, e.File); ok {
 		if h, ok := m.sourceHit(b, e, dst); ok {
 			hits = append(hits, h)
 		}
 	} else if dst != "" && (e.Op == event.OpRename || e.Op == event.OpClone) {
 		hits = m.folderHits(e, src, dst)
+	}
+	if onBait && len(hits) == 0 {
+		overwritten = &landed
 	}
 	if onBait {
 		delete(m.gone, landed.Path)
@@ -407,6 +435,12 @@ func (m *Matcher) Match(e event.Event) []Hit {
 		}
 		hits = append(hits, h)
 	}
+	if e.Op == event.OpRename && len(hits) > 0 && e.File.Inode != 0 && was.Inode != 0 && !itself {
+		m.expectHalf(paths{dst, src}, half{
+			file: devIno{was.Dev, was.Inode}, dest: devIno{e.File.Dev, e.File.Inode},
+			pid: e.Process.PID, pidver: e.Process.PIDVersion, at: e.Time, overwritten: overwritten,
+		})
+	}
 	for i := range hits {
 		for _, p := range hits[i].Added {
 			hits[i].Folders = append(hits[i].Folders, folders(p)...)
@@ -415,6 +449,40 @@ func (m *Matcher) Match(e event.Event) []Hit {
 		hits[i].Folders = slices.Compact(hits[i].Folders)
 	}
 	return hits
+}
+
+func (m *Matcher) expectHalf(p paths, h half) {
+	if _, ok := m.halves[p]; !ok {
+		for len(m.halfOrder) >= m.maxDerivatives {
+			delete(m.halves, m.halfOrder[0])
+			m.halfOrder = m.halfOrder[1:]
+		}
+		m.halfOrder = append(m.halfOrder, p)
+	}
+	m.halves[p] = h
+}
+
+// secondHalf reports whether e is the second event of a swap. The first has
+// raised the incident and added the needles.
+func (m *Matcher) secondHalf(e event.Event, src, dst string) bool {
+	p := paths{src, dst}
+	h, ok := m.halves[p]
+	if !ok {
+		return false
+	}
+	delete(m.halves, p) // whatever e is, a later one isn't the second half
+	m.halfOrder = slices.DeleteFunc(m.halfOrder, func(o paths) bool { return o == p })
+	if h.file != (devIno{e.File.Dev, e.File.Inode}) || h.dest != (devIno{e.DestDev, e.DestInode}) ||
+		h.pid != e.Process.PID || h.pidver != e.Process.PIDVersion || e.Time.Sub(h.at).Abs() > halfWindow {
+		return false
+	}
+	if b, ok := m.swapped[h.file]; ok && b.Path == dst {
+		m.settle(b)
+	}
+	if h.overwritten != nil {
+		m.forget(*h.overwritten, h.overwritten.Path) // the other file is there now
+	}
+	return true
 }
 
 func (m *Matcher) sourceHit(b Bait, e event.Event, dst string) (Hit, bool) {

@@ -2,6 +2,7 @@ package detect
 
 import (
 	"fmt"
+	"path/filepath"
 	"slices"
 	"testing"
 
@@ -249,5 +250,126 @@ func TestRestoreKeepsWhatIsKnown(t *testing.T) {
 	h := m.Match(ev(event.OpOpen, "/Users/u/five/seed.seco"))
 	if len(h) != 1 || h[0].Bait.Decoy != "exodus" || h[0].Bait.Origin != seed {
 		t.Errorf("%+v", h)
+	}
+}
+
+// macOS reports a swap as two renames, seen in either order. Afterwards each
+// file must be known where it is, and the two are one incident.
+func TestBothHalvesOfASwap(t *testing.T) {
+	const other = "/Users/u/copy/x"
+	for _, order := range []string{"ab", "ba"} {
+		for _, path := range []string{seed, other} {
+			for _, confirmed := range []bool{false, true} { // by the daemon, between the two
+				what := fmt.Sprintf("%s %s %v", order, path, confirmed)
+				m := New(testBaits())
+				ino := uint64(100)
+				if path == other {
+					ino = 300
+					m.Match(ev(event.OpClone, seed, dest(other)))
+				}
+				a := ev(event.OpRename, note, inode(1, 7), dest(path), lands(1, ino))
+				b := ev(event.OpRename, path, inode(1, ino), dest(note), lands(1, 7))
+				if order == "ba" {
+					a, b = b, a
+				}
+				if h := m.Match(a); len(h) != 1 {
+					t.Errorf("%s: first half: %+v", what, h)
+				}
+				if c, _ := m.Copies(); confirmed {
+					for _, b := range c {
+						m.Confirm(b)
+					}
+				}
+				wantHits(t, what+": second half", m.Match(b))
+				wantHits(t, what+": the decoy", m.Match(ev(event.OpOpen, note, inode(1, ino))), KindRead)
+				if path == other {
+					wantHits(t, what+": the harmless file", m.Match(ev(event.OpOpen, path, inode(1, 7))))
+				}
+				wantHits(t, what+": its folder", m.Match(ev(event.OpRename, filepath.Dir(path), dest("/private/tmp/q"))))
+				wantHits(t, what+": the decoy moves", m.Match(ev(event.OpRename, note, inode(1, ino), dest("/private/tmp/r"))), KindMove)
+
+				// A swap back isn't the second half of anything.
+				m = New(testBaits())
+				m.Match(ev(event.OpClone, seed, dest(other)))
+				if path == seed {
+					continue
+				}
+				m.Match(a)
+				m.Match(b)
+				if h := m.Match(ev(event.OpRename, note, inode(1, ino), dest(path), lands(1, 7))); len(h) != 1 {
+					t.Errorf("%s: back: %+v", what, h)
+				}
+				wantHits(t, what+": back, second half", m.Match(ev(event.OpRename, path, inode(1, 7), dest(note), lands(1, ino))))
+				wantHits(t, what+": back, the decoy", m.Match(ev(event.OpOpen, path, inode(1, ino))), KindRead)
+				wantHits(t, what+": back, the harmless file", m.Match(ev(event.OpOpen, note, inode(1, 7))))
+			}
+		}
+	}
+}
+
+func TestBothHalvesOfAFolderSwap(t *testing.T) {
+	const plain = "/Users/u/plain"
+	for _, order := range []string{"ab", "ba"} {
+		m := New(testBaits())
+		a := ev(event.OpRename, exodus, inode(1, 50), dest(plain), lands(1, 51))
+		b := ev(event.OpRename, plain, inode(1, 51), dest(exodus), lands(1, 50))
+		if order == "ba" {
+			a, b = b, a
+		}
+		if h := m.Match(a); len(h) != 1 {
+			t.Errorf("%s: %+v", order, h)
+		}
+		wantHits(t, order+": second half", m.Match(b))
+		wantHits(t, order+": the decoy's folder moves", m.Match(ev(event.OpRename, plain, dest("/Users/u/q"))), KindMove)
+		wantHits(t, order+": the other one does", m.Match(ev(event.OpRename, exodus, dest("/Users/u/r"))))
+	}
+}
+
+func TestBothHalvesOfSwappingTwoDecoys(t *testing.T) {
+	m := New(testBaits())
+	wantHits(t, "first", m.Match(ev(event.OpRename, seed, inode(1, 100), dest(login), lands(1, 200))), KindMove, KindReplace)
+	wantHits(t, "second", m.Match(ev(event.OpRename, login, inode(1, 200), dest(seed), lands(1, 100))))
+	wantHits(t, "one's folder", m.Match(ev(event.OpRename, filepath.Dir(seed), dest("/private/tmp/a"))), KindMove)
+	wantHits(t, "the other's", m.Match(ev(event.OpRename, filepath.Dir(login), dest("/private/tmp/b"))), KindMove)
+}
+
+func TestWhatIsNoSecondHalf(t *testing.T) {
+	first := ev(event.OpRename, seed, inode(1, 100), dest(note), lands(1, 7))
+	second := func() event.Event { return ev(event.OpRename, note, inode(1, 7), dest(seed), lands(1, 100)) }
+	for what, change := range map[string]func(*event.Event){
+		"another file":        func(e *event.Event) { e.File.Inode = 8 },
+		"onto another file":   func(e *event.Event) { e.DestInode = 101 },
+		"another process":     func(e *event.Event) { e.Process.PID++ },
+		"a reused process ID": func(e *event.Event) { e.Process.PIDVersion++ },
+		"much later":          func(e *event.Event) { e.Time = e.Time.Add(halfWindow + 1) },
+		"much earlier":        func(e *event.Event) { e.Time = e.Time.Add(-halfWindow - 1) },
+	} {
+		m := New(testBaits())
+		m.Match(first)
+		e := second()
+		change(&e)
+		if h := m.Match(e); len(h) == 0 {
+			t.Errorf("%s: ignored", what)
+		}
+		if len(m.halves) != 1 || len(m.halfOrder) != 1 { // only its own
+			t.Errorf("%s: %d expected, %d in order", what, len(m.halves), len(m.halfOrder))
+		}
+	}
+	m := New(testBaits())
+	m.Match(first)
+	wantHits(t, "second", m.Match(second()))
+	if h := m.Match(second()); len(h) == 0 {
+		t.Error("a third was ignored")
+	}
+}
+
+func TestExpectedHalvesAreBounded(t *testing.T) {
+	m := New(testBaits())
+	m.maxDerivatives = 3
+	for i := range uint64(20) {
+		m.Match(ev(event.OpRename, fmt.Sprintf("%s%d", note, i), inode(1, 1000+i), dest(seed), lands(1, 100)))
+	}
+	if len(m.halves) != 3 || len(m.halfOrder) != 3 {
+		t.Errorf("%d expected, %d in order", len(m.halves), len(m.halfOrder))
 	}
 }

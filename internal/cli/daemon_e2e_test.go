@@ -204,6 +204,7 @@ func TestE2EDaemonMovedFolder(t *testing.T) {
 	plant("exodus")
 	plant("electrum")
 	plant("bitcoin")
+	plant("atomic")
 	if err := m.Save(deps.manifestPath); err != nil {
 		t.Fatal(err)
 	}
@@ -276,8 +277,10 @@ func TestE2EDaemonMovedFolder(t *testing.T) {
 		do("/bin/cat", "note-7f3a91.txt")
 		incidents(12, "the copy was read under its new name")
 		harmless("plain-7f3a91.txt")
-		do("/bin/mv", "-f", "plain-7f3a91.txt", "two/seed.seco")
-		incidents(13, "a file was moved onto the copy's old path")
+		do("/bin/mv", "-f", "plain-7f3a91.txt", "two/seed.seco") // the harmless file is there now
+		harmless("plain-7f3a91.txt")
+		do("/bin/mv", "-f", "plain-7f3a91.txt", "atomic-7f3a91/in/seed.seco")
+		incidents(13, "a decoy was overwritten")
 		harmless("plain-7f3a91.txt")
 		do("/bin/cat", "plain-7f3a91.txt") // no swap, so no incident
 		harmless("other-7f3a91.txt")
@@ -314,12 +317,12 @@ func TestE2EDaemonMovedFolder(t *testing.T) {
 		"read exodus: H/two/seed.seco",
 		"move exodus: H/one/in/seed.seco > H/electrum-7f3a91/in/seed.seco",
 		"replace electrum: H/electrum-7f3a91/in/seed.seco > H/one/in/seed.seco",
-		"read electrum: H/one/in/seed.seco",             // two events for the swap would make this exodus
+		"read electrum: H/one/in/seed.seco",
 		"read electrum: H/electrum-7f3a91/in/seed.seco", // named after its path, where electrum was planted
 		"move electrum: H/one/in/seed.seco > H/four/in/seed.seco",
 		"move electrum: H/electrum-7f3a91/in/seed.seco > H/five/in/seed.seco",
 		"replace exodus: H/two/seed.seco > H/two/seed.seco", // the swap
-		"replace exodus: H/two/seed.seco > H/two/seed.seco", // the move onto it
+		"replace atomic: H/atomic-7f3a91/in/seed.seco > H/atomic-7f3a91/in/seed.seco",
 		"replace bitcoin: H/bitcoin-7f3a91/in/seed.seco > H/bitcoin-7f3a91/in/seed.seco",
 		"read bitcoin: H/other-7f3a91.txt",
 		"read bitcoin: H/other-7f3a91.txt", // by the next daemon
