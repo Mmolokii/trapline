@@ -156,7 +156,10 @@ type CheckResult struct {
 	// Dev is the device number of the volume holding the entry now, in
 	// event.File's encoding, when State is Ours: the matcher indexes it.
 	Dev uint64
-	Err error
+	// Moved is where a file that isn't at its path is now, in full, if
+	// Locate found it. Dev is then set too.
+	Moved string
+	Err   error
 }
 
 // RollbackError is a failed Write whose rollback couldn't remove everything

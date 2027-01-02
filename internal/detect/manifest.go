@@ -16,6 +16,9 @@ import (
 // device number the check found: macOS renumbers volumes across restarts, so
 // the recorded one may name another volume now (#91). Any other bait is
 // watched by path only.
+//
+// A file that was moved is watched where bait.Writer.Locate found it, and at
+// its old path.
 func FromManifest(m bait.Manifest, checks []bait.CheckResult) []Bait {
 	now := make(map[bait.Entry]bait.CheckResult, len(checks))
 	for _, c := range checks {
@@ -33,8 +36,14 @@ func FromManifest(m bait.Manifest, checks []bait.CheckResult) []Bait {
 				Decoy:    p.Decoy,
 				Severity: string(p.Severity),
 			}
-			if c, ok := now[e]; ok && c.State.Ours() {
+			switch c, ok := now[e]; {
+			case !ok:
+			case c.State.Ours():
 				b.Dev, b.Inode = c.Dev, e.Inode
+			case c.Moved != "":
+				b.Dev, b.Inode, b.Gone, b.Now = c.Dev, e.Inode, true, c.Moved
+			case c.State == bait.Absent, c.State == bait.Replaced:
+				b.Gone = true
 			}
 			out = append(out, b)
 		}

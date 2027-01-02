@@ -16,6 +16,7 @@ package eslogger
 
 import (
 	"context"
+	"encoding/json"
 	"fmt"
 	"os"
 	"os/exec"
@@ -27,6 +28,7 @@ import (
 	"testing"
 	"time"
 
+	"github.com/Mmolokii/trapline/internal/detect"
 	"github.com/Mmolokii/trapline/internal/event"
 	"github.com/Mmolokii/trapline/internal/source"
 )
@@ -221,4 +223,51 @@ func TestE2ENoGapsWithoutLoss(t *testing.T) {
 	if n := lines.Load(); n == 0 || h.Dropped > uint64(n)/100 {
 		t.Errorf("%d of %d missing: eslogger's numbers can't be used to find lost events", h.Dropped, n)
 	}
+}
+
+// Watching the folders that decoys are in (#178) keeps more lines, because
+// some have common names, like Library. This counts how many more on this
+// machine, over the same lines; it has no limit to pass.
+func TestE2ECostOfFolderNames(t *testing.T) {
+	requireRoot(t)
+	raw, err := os.ReadFile("../../../testdata/scenarios/27.2.1/scenario.json")
+	if os.IsNotExist(err) {
+		raw, err = os.ReadFile("testdata/scenarios/27.2.1/scenario.json") // make e2e runs in the repository's folder
+	}
+	if err != nil {
+		t.Fatal(err)
+	}
+	var sc struct{ Baits []struct{ Path string } }
+	if err := json.Unmarshal(raw, &sc); err != nil || len(sc.Baits) == 0 {
+		t.Fatalf("%d baits, %v", len(sc.Baits), err)
+	}
+	var files []string
+	var baits []detect.Bait
+	for _, b := range sc.Baits {
+		files = append(files, b.Path)
+		baits = append(baits, detect.Bait{Path: b.Path})
+	}
+	only, both := NewPrefilter(true, files...), NewPrefilter(true, detect.New(baits).Needles()...)
+	var lines, keptOnly, keptBoth atomic.Int64
+	s, err := Start(t.Context(), Config{Keep: func(line []byte) bool {
+		lines.Add(1)
+		if only.Keep(line) {
+			keptOnly.Add(1)
+		}
+		if both.Keep(line) {
+			keptBoth.Add(1)
+		}
+		return false
+	}})
+	if err != nil {
+		t.Fatal(err)
+	}
+	const d = 15 * time.Second
+	time.Sleep(d)
+	_ = s.Close()
+	if lines.Load() == 0 {
+		t.Fatal("no lines")
+	}
+	t.Logf("%d lines in %v; %d names keep %d, %d names with folders keep %d",
+		lines.Load(), d, only.Len(), keptOnly.Load(), both.Len(), keptBoth.Load())
 }

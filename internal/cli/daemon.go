@@ -157,7 +157,7 @@ func runDaemon(ctx context.Context, logTo io.Writer, deps daemonDeps) error {
 		Source: func(ctx context.Context, keep func([]byte) bool, handle func(event.Event) bool) (source.Source, error) {
 			return deps.start(ctx, eslogger.Config{Keep: keep, Handle: handle, Logger: log})
 		},
-		Baits:        &daemon.ManifestFile{Path: deps.manifestPath, Owner: deps.owner},
+		Baits:        &daemon.ManifestFile{Path: deps.manifestPath, Owner: deps.owner, PathOf: darwin.PathOf},
 		Lookup:       deps.lookup,
 		Platform:     deps.platform,
 		Self:         self,

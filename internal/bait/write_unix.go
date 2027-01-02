@@ -391,6 +391,26 @@ func identify(st *unix.Stat_t, e Entry) match {
 	return ours
 }
 
+// Locate looks for the files that checks didn't find at their path, and says
+// where they are now (#178). pathOf returns the path of a file by its inode, on
+// the volume of a given folder. Only birth times recorded since #91 can prove
+// that it is the same file.
+func (w Writer) Locate(checks []CheckResult, pathOf func(folder string, inode uint64) (string, error)) {
+	for i, c := range checks {
+		if c.Entry.Dir || c.Entry.Birth == 0 || (c.State != Absent && c.State != Replaced) {
+			continue
+		}
+		p, err := pathOf(w.Home, c.Entry.Inode)
+		if err != nil {
+			continue // deleted
+		}
+		var st unix.Stat_t
+		if err := unix.Lstat(p, &st); err == nil && identify(&st, c.Entry) == ours {
+			checks[i].Moved, checks[i].Dev = p, devOf(&st)
+		}
+	}
+}
+
 // hashAt returns the hex SHA-256 of name in dirfd, without following a
 // symlink or blocking on a FIFO swapped in.
 func hashAt(dirfd int, name, rel string) (string, error) {

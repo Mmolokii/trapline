@@ -14,6 +14,8 @@ import (
 type ManifestFile struct {
 	Path  string
 	Owner int // the uid it must belong to
+	// PathOf finds a decoy that was moved (bait.Writer.Locate).
+	PathOf func(folder string, inode uint64) (string, error)
 
 	last   stamp
 	loaded bool
@@ -56,5 +58,9 @@ func (f *ManifestFile) Load() ([]detect.Bait, bool, error) {
 	}
 	w := bait.Writer{Home: m.Home, UID: m.UID}
 	f.last, f.loaded = now, true
-	return detect.FromManifest(m, w.Check(entries)), true, nil
+	checks := w.Check(entries)
+	if f.PathOf != nil {
+		w.Locate(checks, f.PathOf)
+	}
+	return detect.FromManifest(m, checks), true, nil
 }

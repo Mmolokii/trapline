@@ -525,6 +525,30 @@ func TestAFullQueueLosesNothing(t *testing.T) {
 	}
 }
 
+// A folder is moved twice, and the decoy in it is read (#178).
+func TestAMovedFolderStaysWatched(t *testing.T) {
+	r := start(t, nil)
+	keeps := func(name string) bool {
+		return r.prefilter.Keep([]byte(`{"event_type":25,"path":"\/x\/` + name + `"}`))
+	}
+	within(t, "the baits", func() bool { return keeps("wallets") })
+	p := thief(5)
+	r.os.add(p)
+	for i, e := range []event.Event{
+		{Op: event.OpRename, File: event.File{Path: "/Users/user/wallets"}, DestPath: "/private/tmp/stage/one"},
+		{Op: event.OpRename, File: event.File{Path: "/private/tmp/stage/one"}, DestPath: "/private/tmp/stage/two"},
+		{Op: event.OpOpen, File: event.File{Path: "/private/tmp/stage/two/seed.seco"}},
+	} {
+		if !keeps(filepath.Base(e.File.Path)) {
+			t.Errorf("the prefilter drops event %d", i)
+		}
+		p.PIDVersion++ // a new process each time
+		e.Time, e.Process = time.Now(), p
+		r.emit(e)
+		within(t, "the incident", func() bool { return r.Status().Incidents == uint64(i)+1 })
+	}
+}
+
 func TestBaitsAreReloaded(t *testing.T) {
 	synctest.Test(t, func(t *testing.T) {
 		r := start(t, nil)
