@@ -91,10 +91,10 @@ func runAct(ctx context.Context, w io.Writer, act actFunc, method, incident stri
 	ok := true
 	for _, p := range a.Processes {
 		name := fmt.Sprintf("%s (PID %d)", printable(p.Executable), p.PID)
-		switch {
-		case p.Status == respond.StatusDone:
+		switch p.Status {
+		case respond.StatusDone:
 			fmt.Fprintf(w, "%s %s.\n", done, name)
-		case p.Status == respond.StatusExited:
+		case respond.StatusExited:
 			fmt.Fprintf(w, "%s has already exited.\n", name)
 		default:
 			ok = false

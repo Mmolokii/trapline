@@ -128,7 +128,7 @@ func TestOnlyRootMayAct(t *testing.T) {
 	socket := ipc.Socket{Path: filepath.Join(dir, "s"), Owner: os.Getuid()}
 	var root atomic.Bool
 	r, id := caught(t, thief(5), func(o *Options) {
-		if o.Listener, err = net.Listen("unix", socket.Path); err != nil {
+		if o.Listener, err = new(net.ListenConfig).Listen(t.Context(), "unix", socket.Path); err != nil {
 			t.Fatal(err)
 		}
 		o.Access = func(int) (ipc.Access, error) {
