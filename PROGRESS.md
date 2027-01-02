@@ -211,7 +211,7 @@ M2's definition of done is met: five categories planted on a real Mac, remove le
 ## M5 status
 
 **Done**
-- **After #178**: a decoy that is swapped with another file is watched under its new name, and the copies of decoys stay watched after the daemon restarts (`copies.json`, which only root can read)
+- **#180**: a decoy that is swapped with another file is watched under its new name, and the copies of decoys stay watched after the daemon restarts (`copies.json`, which only root can read)
 - **#178**: moving or cloning a folder with decoys in it is a touch of those decoys. Before, macOS's one event about the folder went unnoticed. A decoy that was moved is found again when the daemon starts, by its inode and birth time. The rest of tamper detection is #51
 - **#117**: the daemon's own log is limited like the audit log, 10 MB with 5 older files (`internal/logfile`). The daemon points its standard error at the new file, so a panic still ends up in the log
 - **#121**: `trapline status` says PROTECTED or NOT PROTECTED and why, without root; `--json` for scripts
