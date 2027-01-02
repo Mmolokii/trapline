@@ -25,7 +25,7 @@ When a process does:
 4. **Tell you.** A notification says which program touched which decoy and what Trapline did. The full record is in the log. Choosing resume, kill or always allow in the alert is planned ([#41](https://github.com/Mmolokii/trapline/issues/41)); until then, [troubleshooting](docs/troubleshooting.md#a-program-i-trust-was-frozen) says what to do with a frozen program.
 5. **Log.** Every detection and action goes to an append-only audit log you can query with `jq`.
 
-Trapline starts in **learning mode**: it alerts on every touch, but only freezes code that is unsigned or not notarized. `sudo trapline learning report` shows which programs it would freeze in **enforcing mode**, which freezes anything that isn't allowed, except for the decoys that only alert. Trapline doesn't switch by itself: you set [`mode: enforcing`](docs/configuration.md#keys) when you're ready.
+Trapline starts in **learning mode**: it alerts when a program that isn't allowed touches a decoy, but only freezes code that is unsigned or not notarized. In **enforcing mode** it also freezes other programs that aren't allowed. Some decoys (`.env` files and documents) only ever raise an alert, and a stealer written as a shell script is usually noticed but not stopped ([#126](https://github.com/Mmolokii/trapline/issues/126)). `sudo trapline learning report` sums up the programs that have touched decoys so far, with advice on each. Trapline doesn't switch by itself: you set [`mode: enforcing`](docs/configuration.md#keys) when you're ready.
 
 ```
   stealer ──open()──▶ decoy wallet
@@ -34,7 +34,8 @@ Trapline starts in **learning mode**: it alerts on every touch, but only freezes
   trapline daemon (root): match → identify → policy → freeze → audit log
                          │
                          ▼
-  alert: "osascript (child of 'Free VPN.app') opened your Exodus wallet. Frozen."
+  notification: Trapline froze “osascript” and 1 more
+                “osascript” opened the decoy “seed.seco” (wallet).
 ```
 
 ## What Trapline is not
