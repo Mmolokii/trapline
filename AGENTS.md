@@ -50,7 +50,7 @@ Test files: `*_test.go` (unit, no OS side effects, run everywhere), `*_darwin_te
 | `cmd/trapline` | `main`; wires the CLI. Daemon and agent are subcommands ([ADR 0001](docs/adr/0001-go-single-binary.md)) |
 | `internal/cli` | Cobra commands. Thin: parse, call a package, format |
 | `internal/version` | Build metadata set by `-ldflags` |
-| `internal/…` | Planned packages (event, source, detect, policy, respond, bait, audit, ipc, notify, config, daemon, platform/darwin): see [BUILD_PROMPT §4](docs/BUILD_PROMPT.md#4-project-structure) |
+| `internal/…` | The rest of the program (event, source, detect, policy, respond, bait, audit, ipc, notify, config, daemon, agent, install, doctor, learning, logfile, measure, platform/darwin): see [BUILD_PROMPT §4](docs/BUILD_PROMPT.md#4-project-structure) |
 | `testdata/eslogger/<macos>/` | Recorded, scrubbed eslogger output per macOS version (M1) |
 | `testdata/scenarios/<macos>/` | Recorded, scrubbed detection scenarios against real baits: the edge-case matrix (#24) |
 | `scripts/` | Pipeline scripts. `e2e-install.sh` installs and uninstalls for real, only on GitHub's runners |

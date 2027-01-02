@@ -87,7 +87,7 @@ A critical pass over sections 1–10 found the problems below. Each amendment ov
 
 | Component | Runs as | Responsibility |
 |---|---|---|
-| **Source** | daemon | Spawns `eslogger open close rename unlink link clone copyfile exchangedata truncate signal proc_suspend_resume`, reads JSON lines, restarts it with backoff if it dies, and reports health. A `replay` source feeds recorded fixtures for tests and demos. |
+| **Source** | daemon | Spawns `eslogger open rename unlink link clone copyfile exchangedata truncate signal proc_suspend_resume` (not `close`, [ADR 0014](adr/0014-do-not-subscribe-to-close-events.md)), reads JSON lines, restarts it with backoff if it dies, and reports health. A `replay` source feeds recorded fixtures for tests and demos. |
 | **Prefilter** | daemon | System-wide `open` is thousands of events per second. Before any JSON decode, a byte scan drops every line that can't mention a bait. Only survivors are decoded. This is the main performance lever until native muting is available. |
 | **Matcher** | daemon | Is this event about a bait? Matches on canonical path **and** on `(device, inode)` from the event's stat, so hard links, renames and Finder copies of a bait are still caught. |
 | **Enricher** | daemon | Builds the forensic record: PID, pidversion, executable path, code-signing ID, team ID, platform-binary flag, cdhash, parent and responsible process, process ancestry, user, TTY, and the exact operation. Nearly all of it comes from the event itself, so no racy lookups. |
@@ -165,10 +165,15 @@ A critical pass over sections 1–10 found the problems below. Each amendment ov
 │  ├─ notify/                 # sinks: macOS (agent), ntfy, discord, webhook
 │  ├─ config/                 # YAML config, defaults, validation
 │  ├─ daemon/                 # wires source → … → responder; lifecycle; health
+│  ├─ agent/                  # shows the daemon's alerts to the logged-in user
+│  ├─ install/                # install and uninstall; writes the launchd jobs
+│  ├─ doctor/                 # finds out why this Mac isn't protected
+│  ├─ learning/               # the learning report
+│  ├─ logfile/                # rotation of the daemon's own log
+│  ├─ measure/                # the numbers in docs/performance.md
 │  └─ platform/darwin/        # launchd, TCC/FDA probe, installed-app discovery, console user
 ├─ helper/                    # v1.0: Swift alert helper app (its own Xcode-free SwiftPM build)
-├─ packaging/
-│  ├─ launchd/                # LaunchDaemon and LaunchAgent plists
+├─ packaging/                 # M7
 │  ├─ pkg/                    # pkgbuild/productbuild scripts, pre/postinstall
 │  └─ homebrew/               # formula template (the tap is a separate repo)
 ├─ testdata/eslogger/<macos>/ # recorded eslogger output per macOS version, scrubbed
@@ -201,7 +206,7 @@ Rules: everything is `internal/` (Trapline is a tool, not a library, and this ke
 | **GoReleaser** | Universal binary, checksums, SBOM, Homebrew formula, and later signing and notarization, from one file. | Hand-written release scripts. |
 | **golangci-lint, govulncheck, CodeQL, zizmor, actionlint** | Lint and security gates that run the same locally and in CI. | — |
 
-Runtime dependencies are kept to Cobra and a YAML parser. Every new one needs a one-line justification in its PR.
+Runtime dependencies are kept to Cobra, a YAML parser, `mattn/go-sqlite3` for the browser decoys ([ADR 0012](adr/0012-write-browser-decoy-databases-with-mattn-go-sqlite3.md)) and `golang.org/x/sys` for system calls. Every new one needs a one-line justification in its PR.
 
 ---
 
