@@ -18,7 +18,8 @@ type Bait struct {
 	// Path is the canonical absolute path (event.CanonicalPath).
 	Path string
 	// Dev and Inode identify a planted bait's file, encoded like
-	// event.File. Zero for derivatives, whose inode isn't known.
+	// event.File. Zero for most derivatives: an event doesn't say what the
+	// inode of a new copy is. If it is known, only that file counts.
 	Dev, Inode uint64
 	Category   string
 	Decoy      string
@@ -109,6 +110,7 @@ type Matcher struct {
 	byInode        map[devIno]Bait
 	gone           map[string]bool // planted baits that aren't at their path now
 	derivatives    int
+	changes        uint64 // how often the derivatives changed
 	maxDerivatives int
 }
 
@@ -126,6 +128,7 @@ func New(baits []Bait) *Matcher {
 func (m *Matcher) Replace(baits []Bait) {
 	m.mu.Lock()
 	defer m.mu.Unlock()
+	m.changes++
 	old, oldGone := m.byPath, m.gone
 	m.byPath, m.byInode, m.gone, m.derivatives = map[string]Bait{}, map[devIno]Bait{}, map[string]bool{}, 0
 	moved := map[string]Bait{}
@@ -192,6 +195,35 @@ func folders(p string) []string {
 	return out
 }
 
+// Copies returns the derivatives, in order of path, and a number that changes
+// whenever they do.
+func (m *Matcher) Copies() ([]Bait, uint64) {
+	m.mu.Lock()
+	defer m.mu.Unlock()
+	out := make([]Bait, 0, m.derivatives)
+	for _, b := range m.byPath {
+		if b.Origin != "" {
+			out = append(out, b)
+		}
+	}
+	slices.SortFunc(out, func(a, b Bait) int { return strings.Compare(a.Path, b.Path) })
+	return out, m.changes
+}
+
+// Restore tracks a derivative that an earlier daemon knew, if the bait it came
+// from is still planted.
+func (m *Matcher) Restore(origin string, f event.File) bool {
+	m.mu.Lock()
+	defer m.mu.Unlock()
+	b, ok := m.byPath[origin]
+	if !ok || b.Origin != "" {
+		return false
+	}
+	f.Path = event.CanonicalPath(f.Path)
+	added, _ := m.trackFile(b, f)
+	return len(added) > 0
+}
+
 // Derivatives is how many derivatives are tracked.
 func (m *Matcher) Derivatives() int {
 	m.mu.Lock()
@@ -204,7 +236,10 @@ func (m *Matcher) Derivatives() int {
 // volume and hard links made before Trapline started.
 func (m *Matcher) lookup(path string, f event.File) (Bait, bool) {
 	if b, ok := m.byPath[path]; ok {
-		return b, true
+		if b.Origin == "" || b.Inode == 0 || f.Inode == 0 || (b.Dev == f.Dev && b.Inode == f.Inode) {
+			return b, true
+		}
+		m.forget(b, path) // another file has that name now
 	}
 	if f.Inode != 0 {
 		b, ok := m.byInode[devIno{f.Dev, f.Inode}]
@@ -216,6 +251,12 @@ func (m *Matcher) lookup(path string, f event.File) (Bait, bool) {
 // track makes dst a derivative of b. It reports the added path, or that the
 // limit was reached.
 func (m *Matcher) track(b Bait, dst string) (added []string, untracked bool) {
+	return m.trackFile(b, event.File{Path: dst})
+}
+
+// trackFile is track for a derivative whose inode is known.
+func (m *Matcher) trackFile(b Bait, f event.File) (added []string, untracked bool) {
+	dst := f.Path
 	if dst == "" {
 		return nil, false
 	}
@@ -229,7 +270,8 @@ func (m *Matcher) track(b Bait, dst string) (added []string, untracked bool) {
 		m.derivatives++
 	}
 	d := b
-	d.Path, d.Dev, d.Inode, d.Origin = dst, 0, 0, b.Root()
+	d.Path, d.Dev, d.Inode, d.Origin = dst, f.Dev, f.Inode, b.Root()
+	m.changes++
 	m.byPath[dst] = d
 	return []string{dst}, false
 }
@@ -247,6 +289,7 @@ func (m *Matcher) forget(b Bait, from string) {
 	if _, ok := m.byPath[b.Path]; ok {
 		delete(m.byPath, b.Path)
 		m.derivatives--
+		m.changes++
 	}
 }
 
@@ -268,8 +311,10 @@ func (m *Matcher) Match(e event.Event) []Hit {
 	// of a bait makes its destination a derivative, and that must not read
 	// as something landing on a bait.
 	landed, onBait := Bait{}, false
-	if dst != "" && dst != src {
-		landed, onBait = m.byPath[dst]
+	was := event.File{Path: dst, Dev: e.DestDev, Inode: e.DestInode}
+	itself := was.Inode != 0 && was.Dev == e.File.Dev && was.Inode == e.File.Inode // only the name's case changes
+	if dst != "" && dst != src && !itself {
+		landed, onBait = m.lookup(dst, was)
 	}
 	var hits []Hit
 	if b, ok := m.lookup(src, e.File); ok {
@@ -281,7 +326,16 @@ func (m *Matcher) Match(e event.Event) []Hit {
 	}
 	if onBait {
 		delete(m.gone, landed.Path)
-		hits = append(hits, Hit{Bait: landed, Kind: KindReplace, Event: e})
+		h := Hit{Bait: landed, Kind: KindReplace, Event: e}
+		switch e.Op {
+		case event.OpRename:
+			// Overwritten, or swapped (renamex_np)? The event is the same.
+			// If swapped, the bait is at src now, with the inode it had.
+			h.Added, h.Untracked = m.trackFile(landed, event.File{Path: src, Dev: was.Dev, Inode: was.Inode})
+		case event.OpExchangeData:
+			h.Added, h.Untracked = m.track(landed, src)
+		}
+		hits = append(hits, h)
 	}
 	for i := range hits {
 		for _, p := range hits[i].Added {

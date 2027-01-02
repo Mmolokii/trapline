@@ -389,7 +389,8 @@ func (d *decoder) event(e *event.Event, raw json.RawMessage) {
 		case v.DestinationType == nil:
 			d.fail(f+".destination_type", ErrMissingField)
 		case *v.DestinationType == destExistingFile:
-			e.DestPath = d.path(f+".destination.existing_file", v.Destination.ExistingFile)
+			was := d.file(f+".destination.existing_file", v.Destination.ExistingFile)
+			e.DestPath, e.DestDev, e.DestInode = was.Path, was.Dev, was.Inode
 		case *v.DestinationType == destNewPath:
 			np := v.Destination.NewPath
 			if np == nil {

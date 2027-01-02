@@ -39,6 +39,10 @@ type Event struct {
 	// DestPath is the destination path of a rename, link, clone, copy or
 	// exchange (see Op.HasDest). Empty for other operations.
 	DestPath string `json:"dest_path,omitempty"`
+	// DestDev and DestInode identify the file that was at DestPath when a
+	// rename landed on it. Zero if there was none.
+	DestDev   uint64 `json:"dest_dev,omitempty"`
+	DestInode uint64 `json:"dest_inode,omitempty"`
 	// Process is the process that performed the operation.
 	Process Process `json:"process"`
 	// Target is the process acted on by OpSignal and OpSuspendResume

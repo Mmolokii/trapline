@@ -410,10 +410,13 @@ func TestRenameToExistingFile(t *testing.T) {
 	m := firstLine(t, "rename")
 	r := m["event"].(map[string]any)["rename"].(map[string]any)
 	r["destination_type"] = 0
-	r["destination"] = map[string]any{"existing_file": map[string]any{"path": dir + "/old.dat"}}
+	r["destination"] = map[string]any{"existing_file": map[string]any{"path": dir + "/old.dat", "stat": map[string]any{"st_dev": -3, "st_ino": 42}}}
 	e, err := Decode(encode(t, m))
 	if err != nil || e.DestPath != dir+"/old.dat" {
 		t.Fatalf("rename over existing: dest %q, err %v", e.DestPath, err)
+	}
+	if e.DestInode != 42 || e.DestDev != 0xfffffffd {
+		t.Errorf("the file that was there: %d on %#x", e.DestInode, e.DestDev)
 	}
 	r["destination_type"] = 7
 	if _, err := Decode(encode(t, m)); !errors.Is(err, ErrMalformed) {

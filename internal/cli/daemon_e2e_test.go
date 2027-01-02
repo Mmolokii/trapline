@@ -43,6 +43,7 @@ func TestE2EDaemon(t *testing.T) {
 	}
 	deps := liveDaemonDeps()
 	deps.manifestPath = filepath.Join(dir, "manifest.json")
+	deps.copiesPath = filepath.Join(dir, "copies.json")
 	deps.audit.Path = filepath.Join(dir, "log", "audit.jsonl")
 	deps.socket = ipc.Socket{Path: filepath.Join(dir, "s"), Owner: 0}
 	deps.loadConfig = func() (config.Config, config.Source, error) {
@@ -135,6 +136,7 @@ func TestE2EDaemonMovedFolder(t *testing.T) {
 	t.Cleanup(func() { _ = os.RemoveAll(home) })
 	deps := liveDaemonDeps()
 	deps.manifestPath = filepath.Join(home, "manifest.json")
+	deps.copiesPath = filepath.Join(home, "copies.json")
 	deps.audit.Path = filepath.Join(home, "log", "audit.jsonl")
 	deps.socket = ipc.Socket{Path: filepath.Join(home, "s"), Owner: 0}
 	deps.loadConfig = func() (config.Config, config.Source, error) {
@@ -217,6 +219,13 @@ func TestE2EDaemonMovedFolder(t *testing.T) {
 		incidents(9, "one of them was moved")
 		do("/bin/mv", "electrum-7f3a91", "five")
 		incidents(10, "the other was moved")
+		if err := os.WriteFile(filepath.Join(home, "note-7f3a91.txt"), []byte("harmless\n"), 0o600); err != nil {
+			t.Fatal(err)
+		}
+		do("/usr/bin/perl", "-e", call, "488", "note-7f3a91.txt", "two/seed.seco", "2")
+		incidents(11, "a file was swapped with a copy")
+		do("/bin/cat", "note-7f3a91.txt")
+		incidents(12, "the copy was read under its new name")
 	})
 	run(func(incidents func(uint64, string)) { // knows only the manifest
 		do("/bin/mv", "four", "six")
@@ -225,6 +234,8 @@ func TestE2EDaemonMovedFolder(t *testing.T) {
 		incidents(2, "after a restart, a moved decoy was read")
 		do("/bin/cat", "five/in/seed.seco")
 		incidents(3, "after a restart, the other was read")
+		do("/bin/cat", "note-7f3a91.txt")
+		incidents(4, "after a restart, the copy was read")
 	})
 	var got []string
 	if _, err := deps.audit.Read(func(r audit.Record, _ []byte) error {
@@ -246,6 +257,9 @@ func TestE2EDaemonMovedFolder(t *testing.T) {
 		"read electrum: H/electrum-7f3a91/in/seed.seco", // named after its path, where electrum was planted
 		"move electrum: H/one/in/seed.seco > H/four/in/seed.seco",
 		"move electrum: H/electrum-7f3a91/in/seed.seco > H/five/in/seed.seco",
+		"replace exodus: H/two/seed.seco > H/two/seed.seco",
+		"read exodus: H/note-7f3a91.txt",
+		"read exodus: H/note-7f3a91.txt", // by the next daemon
 		"move electrum: H/four/in/seed.seco > H/six/in/seed.seco",
 		"read electrum: H/six/in/seed.seco",
 		"read exodus: H/five/in/seed.seco",
