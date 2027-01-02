@@ -72,6 +72,13 @@ func TestLogsTable(t *testing.T) {
 	}
 }
 
+func TestLogsShowsRequests(t *testing.T) {
+	r := audit.NewRequested(audit.Record{ID: "aaaaaaaa11111111"}, respond.Outcome{Action: "resume", Status: respond.StatusDone, At: logsNow})
+	if got := row(r); !strings.Contains(got, "asked for with trapline resume") || strings.Contains(got, "after the touch") {
+		t.Errorf("row: %s", got)
+	}
+}
+
 func TestLogsShowsTampering(t *testing.T) {
 	r := audit.NewDetection(detect.Incident{
 		ID: "c", Time: logsNow, Category: "tamper", Decoy: "frozen-process", Bait: "/private/tmp/evil", Kind: "unfreeze",

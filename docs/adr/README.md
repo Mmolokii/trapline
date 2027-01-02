@@ -19,7 +19,7 @@ Numbers are assigned in order. Before taking a number, check the reserved list. 
 | [0001](0001-go-single-binary.md) | Go, shipped as one binary with daemon and agent as subcommands | Accepted |
 | [0002](0002-eslogger-as-the-first-event-source.md) | eslogger as the first event source, behind a `Source` interface | Accepted |
 | [0003](0003-freeze-with-pid-suspend.md) | Freeze with `pid_suspend`, fall back to `SIGSTOP`, check pidversion first | Accepted |
-| [0004](0004-privilege-separation.md) | Root daemon, unprivileged agent and CLI, one authenticated Unix socket | Accepted |
+| [0004](0004-privilege-separation.md) | Root daemon, unprivileged agent and CLI, one authenticated Unix socket | Accepted; who may make changes superseded by [0015](0015-only-root-may-change-anything.md) |
 | [0005](0005-allowlist-by-code-signing-identity.md) | Allowlist by code-signing identity, never by path | Accepted |
 | [0006](0006-yaml-config-json-state-jsonl-audit.md) | YAML for config, JSON for state, JSON Lines for the audit log | Accepted |
 | [0007](0007-bait-safety-rules.md) | Bait safety rules: never overwrite, never auto-read paths, never inside installed apps | Accepted |
@@ -29,3 +29,4 @@ Numbers are assigned in order. Before taking a number, check the reserved list. 
 | [0012](0012-write-browser-decoy-databases-with-mattn-go-sqlite3.md) | Write browser-decoy SQLite databases with `mattn/go-sqlite3` (cgo) | Accepted |
 | [0013](0013-app-data-decoys-under-macos-app-data-protection.md) | Keep app-data decoys under macOS's app-data protection; plant them with Full Disk Access | Accepted |
 | [0014](0014-do-not-subscribe-to-close-events.md) | Don't subscribe to `close` events, which are over half of eslogger's output | Accepted |
+| [0015](0015-only-root-may-change-anything.md) | Only root may ask the daemon to change anything; replaces the admin rule in 0004 | Accepted |

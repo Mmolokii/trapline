@@ -222,6 +222,11 @@ M2's definition of done is met: five categories planted on a real Mac, remove le
   - **Uninstall** removes the decoys first, checks every path, and keeps the manifest if a decoy is left.
   - **Live on GitHub's runners** (`scripts/e2e-install.sh`): install, kill the daemon, update, uninstall, then a scan for leftovers. On a real Mac on 2026-12-30: it started by itself after a restart, and uninstalling left nothing
 - **#113**: a restarted daemon remembers which processes it froze, from the audit log, so waking one is still noticed
+- **#33, first part**: `sudo trapline resume <incident>` and `sudo trapline kill <incident>`.
+  - **They take an incident, not a PID**, and reach only the process that touched the decoy and those frozen for it. PID and pidversion are checked again.
+  - **Only root may ask**, and the daemon checks it. `status` still works without `sudo`.
+  - **In the audit log** with `requested: true`, so a restarted daemon knows that the process was let go.
+  - **Still to come**: `trapline allow`
 - **#31**: `trapline daemon` (`internal/daemon`) connects everything: a touched decoy is now noticed, its process frozen, and both recorded.
   - **Freeze first**, then the log. Eight workers, so one slow check with Apple delays nobody else.
   - **Found while connecting it**: a decoy copied and then opened within one eslogger batch went unseen, because lines were filtered ahead of the matching. Each event is now matched before the next line is read.
@@ -231,4 +236,4 @@ M2's definition of done is met: five categories planted on a real Mac, remove le
   - **Who is asking** comes from the kernel, and what they may do is looked up for every request, so a user who loses admin rights or the console loses access at once.
   - **Fails closed**: a method that doesn't say what it needs is a change, and a failed lookup is no access.
   - **Tests**: the real socket on macOS, every refusal, and a fuzz test (627,044 inputs in 40 s, no failure). Coverage 94.2%, 32 deliberate bugs caught.
-  - **Open** (threat T17): most Mac users are admins, so malware running as one could ask for a change. Decided: resume, kill and allow will need `sudo`. Comes with #33
+  - **Changes need root** since #33 ([ADR 0015](docs/adr/0015-only-root-may-change-anything.md)): most Mac users are admins, so malware running as one could have asked for a change (threat T17)

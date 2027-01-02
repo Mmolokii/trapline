@@ -162,6 +162,8 @@ func (d *Daemon) serve(ctx context.Context) {
 				return d.Status(), nil
 			}},
 			MethodAlerts: {Needs: ipc.Read, Handle: d.serveAlerts},
+			MethodResume: {Needs: ipc.Change, Handle: d.serveResume},
+			MethodKill:   {Needs: ipc.Change, Handle: d.serveKill},
 		},
 	}
 	if err := s.Serve(ctx, d.o.Listener); err != nil && ctx.Err() == nil {

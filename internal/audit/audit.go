@@ -79,8 +79,11 @@ type Action struct {
 	Status respond.Status `json:"status"`
 	Method respond.Method `json:"method,omitempty"`
 	Reason string         `json:"reason,omitempty"`
+	// Requested means that a user asked for it (trapline resume or kill).
+	// Otherwise Trapline decided it, and the times below are there.
+	Requested bool `json:"requested,omitempty"`
 	// LatencyMS is the time from the touch to the confirmed result.
-	LatencyMS float64 `json:"latency_ms"`
+	LatencyMS float64 `json:"latency_ms,omitempty"`
 	// DeliveryMS is the part of it before Trapline read the event, and
 	// ActMS the part the action itself took. The rest went to deciding and
 	// to waiting for other incidents. Left out when not known.
@@ -114,6 +117,15 @@ func NewAction(inc detect.Incident, o respond.Outcome) Record {
 		r.Action.ActMS = millis(o.Began, o.At)
 	}
 	return r
+}
+
+// NewRequested is the record of one action that a user asked for, because of
+// the incident that of is about.
+func NewRequested(of Record, o respond.Outcome) Record {
+	return Record{
+		V: 1, Time: o.At, Kind: KindAction, ID: of.ID, Category: of.Category, Decoy: of.Decoy, Bait: of.Bait, Process: o.Process,
+		Action: &Action{Type: o.Action, Status: o.Status, Method: o.Method, Reason: o.Reason, Requested: true},
+	}
 }
 
 func millis(from, to time.Time) float64 { return float64(to.Sub(from).Microseconds()) / 1000 }

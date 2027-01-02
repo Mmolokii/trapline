@@ -127,7 +127,8 @@ type Daemon struct {
 	swapped     chan struct{}
 	baitsLoaded atomic.Bool // once, at least
 
-	alerts *alerts
+	alerts    *alerts
+	incidents incidents
 
 	mu sync.Mutex
 	st state
@@ -320,6 +321,7 @@ func (d *Daemon) handle(ctx context.Context, j job) {
 	// No paths: they hold the user's name. The audit log has them.
 	d.log.Info("incident", "id", inc.ID, "decoy", inc.Decoy, "kind", inc.Kind, "pid", inc.Process.PID, "action", verdict.Action, "reason", verdict.Reason)
 	detection := audit.NewDetection(inc, verdict)
+	d.incidents.add(detection, d.responder.Frozen)
 	d.record(detection)
 	actions := make([]audit.Record, len(outcomes))
 	for i, o := range outcomes {
@@ -350,6 +352,7 @@ func (d *Daemon) restore() {
 		err := d.responder.Restore(r.Process, r.Action.Method, r.ID, r.Time)
 		switch {
 		case err == nil:
+			d.incidents.add(r, d.responder.Frozen)
 			d.log.Info("still frozen since before the restart", "pid", r.Process.PID, "id", r.ID)
 		case errors.Is(err, respond.ErrRunning):
 			d.log.Warn("a process that Trapline froze was woken while the daemon wasn't running", "pid", r.Process.PID, "id", r.ID)

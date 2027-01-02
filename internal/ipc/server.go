@@ -18,8 +18,8 @@ type Access int
 // The levels. Each includes the ones before it.
 const (
 	None   Access = iota
-	Read          // the user at the console: see status and alerts
-	Change        // admins and root: everything else
+	Read          // the user at the console and admins: see status and alerts
+	Change        // root: everything else (ADR 0015)
 )
 
 // Peer is the other end of a connection.
@@ -161,7 +161,7 @@ func (s *Server) answer(ctx context.Context, peer Peer, access Access, q Request
 	// Fails closed: a method that doesn't say what it needs is a change.
 	if need := m.Needs; access < Change && need != Read {
 		s.Log.Warn("refused a request", "uid", uid, "method", q.Method)
-		return nil, Errorf(CodeForbidden, "%s needs an admin", q.Method)
+		return nil, Errorf(CodeForbidden, "%s needs root: run it with sudo", q.Method)
 	}
 	v, err := s.call(ctx, m, peer, q)
 	if m.Needs != Read {

@@ -21,7 +21,7 @@ import (
 const console, admin, stranger = 501, 502, 503
 
 func access(uid int) (Access, error) {
-	return map[int]Access{0: Change, console: Read, admin: Change}[uid], nil
+	return map[int]Access{0: Change, console: Read, admin: Read}[uid], nil
 }
 
 // syncBuffer is a log that can be read while the server runs.
@@ -110,15 +110,16 @@ func TestRequests(t *testing.T) {
 	}{
 		{"console reads", console, ok, []string{okAnswer}, false},
 		{"console can't change", console, `{"v":1,"id":1,"method":"kill","params":{"id":"a"}}` + "\n", []string{`"id":1,"error":{"code":"forbidden"`}, false},
-		{"admin changes", admin, `{"v":1,"id":1,"method":"kill","params":{"id":"a"}}` + "\n", []string{`{"v":1,"id":1,"result":"killed a"}`}, false},
+		{"admin can't change", admin, `{"v":1,"id":1,"method":"kill","params":{"id":"a"}}` + "\n", []string{`"id":1,"error":{"code":"forbidden","message":"kill needs root: run it with sudo"}`}, false},
+		{"admin reads", admin, ok, []string{`"uid"`}, false},
 		{"root changes", 0, `{"v":1,"id":1,"method":"kill","params":{"id":"a"}}` + "\n", []string{`"killed a"`}, false},
 		{"stranger", stranger, ok, []string{`"id":0,"error":{"code":"forbidden"`}, true},
 		{"stranger's garbage", stranger, "garbage\n", []string{`"forbidden"`}, true},
 		{"unmarked method is a change", console, `{"v":1,"id":1,"method":"forgot"}` + "\n", []string{`"forbidden"`}, false},
-		{"unmarked method, admin", admin, `{"v":1,"id":1,"method":"forgot"}` + "\n", []string{`"ran"`}, false},
+		{"unmarked method, root", 0, `{"v":1,"id":1,"method":"forgot"}` + "\n", []string{`"ran"`}, false},
 		{"unknown method", console, `{"v":1,"id":1,"method":"x"}` + "\n", []string{`"unknown_method"`}, false},
-		{"unknown parameter", admin, `{"v":1,"id":1,"method":"kill","params":{"id":"a","all":true}}` + "\n", []string{`"bad_params"`}, false},
-		{"no parameters", admin, `{"v":1,"id":1,"method":"kill"}` + "\n", []string{`"bad_params"`}, false},
+		{"unknown parameter", 0, `{"v":1,"id":1,"method":"kill","params":{"id":"a","all":true}}` + "\n", []string{`"bad_params"`}, false},
+		{"no parameters", 0, `{"v":1,"id":1,"method":"kill"}` + "\n", []string{`"bad_params"`}, false},
 		{"errors stay inside", console, `{"v":1,"id":1,"method":"leak"}` + "\n", []string{`"error":{"code":"internal"`}, false},
 		{"panic", console, `{"v":1,"id":1,"method":"panic"}` + "\n", []string{`"id":1,"error":{"code":"internal"`}, false},
 		{"result too long", console, `{"v":1,"id":1,"method":"huge"}` + "\n", []string{`"id":1,"error":{"code":"internal"`}, false},
@@ -166,18 +167,20 @@ func TestRequests(t *testing.T) {
 func TestLogs(t *testing.T) {
 	for method, want := range map[string]string{
 		"leak": "secret-bait", "panic": "oh no", "huge": "longer than", "cyclic": "unsupported type",
-		"kill": `msg="change requested" uid=502 method=kill`,
+		"kill": `msg="change requested" uid=0 method=kill`,
 	} {
 		s, log := testServer()
-		talk(t, s, admin, fmt.Sprintf(`{"v":1,"id":1,"method":%q,"params":{"id":"a"}}`+"\n", method))
+		talk(t, s, 0, fmt.Sprintf(`{"v":1,"id":1,"method":%q,"params":{"id":"a"}}`+"\n", method))
 		if !strings.Contains(log.String(), want) {
 			t.Errorf("%s: log %q", method, log)
 		}
 	}
-	s, log := testServer()
-	talk(t, s, console, `{"v":1,"id":1,"method":"kill"}`+"\n")
-	if !strings.Contains(log.String(), `msg="refused a request" uid=501 method=kill`) {
-		t.Errorf("log %q", log)
+	for _, uid := range []int{console, admin} {
+		s, log := testServer()
+		talk(t, s, uid, `{"v":1,"id":1,"method":"kill"}`+"\n")
+		if !strings.Contains(log.String(), fmt.Sprintf(`msg="refused a request" uid=%d method=kill`, uid)) {
+			t.Errorf("log %q", log)
+		}
 	}
 }
 

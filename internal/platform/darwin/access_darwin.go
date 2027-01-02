@@ -13,9 +13,11 @@ import (
 
 const adminGID = "80" // the admin group, fixed on macOS
 
-// UserAccess says what a user may ask the daemon (ADR 0004): changes need
-// root or membership of the admin group, reading also suits the user at the
-// console.
+// UserAccess says what a user may ask the daemon: only root may change
+// anything (ADR 0015), and the user at the console and admins may read.
+//
+// An admin isn't enough for a change. Most people are admins on their own
+// Mac, and so is the malware that runs as them.
 func UserAccess(uid int) (ipc.Access, error) { return userAccess(uid, consoleUID, groupIDs) }
 
 // ConsoleUser returns the user logged in at the screen, or false if nobody
@@ -31,7 +33,7 @@ func userAccess(uid int, console func() (int, error), groups func(uid int) ([]st
 	}
 	g, errGroups := groups(uid)
 	if errGroups == nil && slices.Contains(g, adminGID) {
-		return ipc.Change, nil
+		return ipc.Read, nil
 	}
 	c, err := console()
 	if err != nil {
