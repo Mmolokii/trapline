@@ -6,6 +6,7 @@ import (
 	"errors"
 	"os"
 	"path/filepath"
+	"sync"
 	"testing"
 	"testing/synctest"
 	"time"
@@ -15,14 +16,33 @@ import (
 )
 
 type fakeCopies struct {
+	mu            sync.Mutex
 	copies        []bait.Copy
 	saves         int
 	loadErr, fail error
 }
 
-func (f *fakeCopies) Load() ([]bait.Copy, error) { return f.copies, f.loadErr }
+func (f *fakeCopies) Load() ([]bait.Copy, error) {
+	f.mu.Lock()
+	defer f.mu.Unlock()
+	return f.copies, f.loadErr
+}
+
+func (f *fakeCopies) failWith(err error) {
+	f.mu.Lock()
+	defer f.mu.Unlock()
+	f.fail = err
+}
+
+func (f *fakeCopies) state() (int, []bait.Copy) {
+	f.mu.Lock()
+	defer f.mu.Unlock()
+	return f.saves, f.copies
+}
 
 func (f *fakeCopies) Save(c []bait.Copy) error {
+	f.mu.Lock()
+	defer f.mu.Unlock()
 	f.saves++
 	if f.fail == nil {
 		f.copies = c
@@ -48,26 +68,26 @@ func TestCopiesAreKept(t *testing.T) {
 			synctest.Wait()
 		}
 		tick()
-		if store.saves != 0 {
+		if n, _ := store.state(); n != 0 {
 			t.Error("saved without copies")
 		}
-		store.fail = errors.New("disk full")
+		store.failWith(errors.New("disk full"))
 		clone(path)
 		clone("/Users/user/deleted-meanwhile")
 		tick()
-		store.fail = nil
+		store.failWith(nil)
 		tick()
-		if store.saves != 2 || len(store.copies) != 1 || store.copies[0].Path != path || store.copies[0].Origin != seed {
-			t.Fatalf("saved %d times: %+v", store.saves, store.copies)
+		if n, c := store.state(); n != 2 || len(c) != 1 || c[0].Path != path || c[0].Origin != seed {
+			t.Fatalf("saved %d times: %+v", n, c)
 		}
 		tick()
-		if store.saves != 2 {
+		if n, _ := store.state(); n != 2 {
 			t.Error("saved although nothing changed")
 		}
 		r.emit(event.Event{Time: time.Now(), Op: event.OpUnlink, File: event.File{Path: path}, Process: p})
 		_ = r.stop()
-		if len(store.copies) != 0 {
-			t.Errorf("not saved at the end: %+v", store.copies)
+		if _, c := store.state(); len(c) != 0 {
+			t.Errorf("not saved at the end: %+v", c)
 		}
 	})
 }
@@ -87,7 +107,7 @@ func TestCopiesAreRestored(t *testing.T) {
 		synctest.Wait()
 		time.Sleep(3 * reloadEvery)
 		synctest.Wait()
-		if store.saves != 0 || len(store.copies) != 1 {
+		if n, c := store.state(); n != 0 || len(c) != 1 {
 			t.Fatal("the copies were lost while the manifest couldn't be read")
 		}
 		r.baits.set(nil, baitAt(seed))
