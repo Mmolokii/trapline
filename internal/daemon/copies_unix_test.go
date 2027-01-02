@@ -80,8 +80,7 @@ func TestCopiesAreRestored(t *testing.T) {
 		}
 		c, _ := bait.Copy{Path: event.CanonicalPath(path), Origin: seed}.Identify()
 		store := &fakeCopies{copies: []bait.Copy{c}}
-		var r *rig
-		r = start(t, func(o *Options) {
+		r := start(t, func(o *Options) {
 			o.Copies = store
 			o.Baits.(*fakeBaits).set(errors.New("unreadable"))
 		})
