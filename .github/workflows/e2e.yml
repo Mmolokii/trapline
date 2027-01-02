@@ -28,7 +28,7 @@ jobs:
   live:
     name: Live eslogger (${{ matrix.os }})
     runs-on: ${{ matrix.os }}
-    timeout-minutes: 10
+    timeout-minutes: 15 # a passing run takes 7.5 to 10
     strategy:
       fail-fast: false
       matrix:
