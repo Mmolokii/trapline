@@ -34,7 +34,7 @@ type installDeps struct {
 func liveInstallDeps() installDeps {
 	socket := ipc.Default()
 	paths := install.Default()
-	paths.State = []string{config.DefaultPath, bait.DefaultManifestPath, daemon.DefaultGrantFile, socket.Path, socket.Path + ".lock"}
+	paths.State = []string{config.DefaultPath, bait.DefaultManifestPath, bait.DefaultCopiesPath, daemon.DefaultGrantFile, socket.Path, socket.Path + ".lock"}
 	paths.LogFiles = append(daemonLog().Names(), audit.Default().Names()...)
 	var session install.Launchd
 	if uid, ok := darwin.ConsoleUser(); ok {

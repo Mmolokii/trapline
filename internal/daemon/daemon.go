@@ -24,6 +24,7 @@ import (
 	"runtime/debug"
 	"slices"
 	"sync"
+	"sync/atomic"
 	"time"
 
 	"github.com/Mmolokii/trapline/internal/audit"
@@ -75,7 +76,7 @@ type Notifier interface {
 }
 
 // Options are what the daemon runs on. Every field is needed, except
-// Build, GrantFile, Notarization, Notify, Frozen and Listener.
+// Build, GrantFile, Copies, PathOf, Notarization, Notify, Frozen and Listener.
 type Options struct {
 	Version string
 	// Build is the daemon's own code hash, and GrantFile is where it notes
@@ -86,8 +87,12 @@ type Options struct {
 	Allow     policy.Allowlist
 	// Source starts the event source, with these as its Keep and Handle (see
 	// eslogger.Config).
-	Source       func(ctx context.Context, keep func(line []byte) bool, handle func(event.Event) bool) (source.Source, error)
-	Baits        Baits
+	Source func(ctx context.Context, keep func(line []byte) bool, handle func(event.Event) bool) (source.Source, error)
+	Baits  Baits
+	// Copies keeps the copies of baits across restarts, and PathOf finds one
+	// that was moved meanwhile (bait.Copy.Find).
+	Copies       CopyStore
+	PathOf       func(folder string, inode uint64) (string, error)
 	Lookup       detect.ProcessLookup
 	Platform     respond.Platform
 	Self         *policy.Self
@@ -118,6 +123,9 @@ type Daemon struct {
 	watchMu   sync.Mutex
 	matcher   *detect.Matcher
 	prefilter *eslogger.Prefilter
+	// swapped wakes the copyKeeper when a bait may have been swapped.
+	swapped     chan struct{}
+	baitsLoaded atomic.Bool // once, at least
 
 	alerts *alerts
 
@@ -144,6 +152,7 @@ func New(o Options) *Daemon {
 		alerts:    newAlerts(),
 		matcher:   detect.New(nil),
 		prefilter: eslogger.NewPrefilter(true),
+		swapped:   make(chan struct{}, 1),
 		st:        state{started: time.Now()},
 	}
 }
@@ -155,6 +164,8 @@ func (d *Daemon) Run(ctx context.Context) error {
 	defer cancel()
 	d.loadGrant()
 	d.reload()
+	stopCopies := d.startCopies()
+	defer stopCopies()
 	d.restore()
 	src, err := d.o.Source(ctx, d.prefilter.Keep, d.match)
 	if err != nil {
@@ -238,6 +249,12 @@ func (d *Daemon) touches(e event.Event) []detect.Hit {
 	for _, h := range hits {
 		if len(h.Added) > 0 {
 			d.prefilter.Add(slices.Concat(h.Added, h.Folders)...)
+			if h.Kind == detect.KindReplace {
+				select {
+				case d.swapped <- struct{}{}:
+				default:
+				}
+			}
 		}
 	}
 	return hits
@@ -372,6 +389,7 @@ func (d *Daemon) reload() {
 		return
 	}
 	d.watch(baits)
+	d.baitsLoaded.Store(true)
 	d.count(func(s *state) { s.baits = len(baits) })
 	d.log.Info("watching baits", "files", len(baits))
 }

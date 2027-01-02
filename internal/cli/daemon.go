@@ -36,6 +36,7 @@ type daemonDeps struct {
 	euid         func() int
 	loadConfig   func() (config.Config, config.Source, error)
 	manifestPath string
+	copiesPath   string
 	// grantFile is set only when launchd runs the daemon: otherwise the
 	// access belongs to the app it was started from.
 	grantFile    string
@@ -72,6 +73,7 @@ func liveDaemonDeps() daemonDeps {
 		euid:         os.Geteuid,
 		loadConfig:   func() (config.Config, config.Source, error) { return config.Load(config.DefaultPath) },
 		manifestPath: bait.DefaultManifestPath,
+		copiesPath:   bait.DefaultCopiesPath,
 		audit:        audit.Default(),
 		socket:       ipc.Default(),
 		start: func(ctx context.Context, cfg eslogger.Config) (source.Source, error) {
@@ -158,6 +160,8 @@ func runDaemon(ctx context.Context, logTo io.Writer, deps daemonDeps) error {
 			return deps.start(ctx, eslogger.Config{Keep: keep, Handle: handle, Logger: log})
 		},
 		Baits:        &daemon.ManifestFile{Path: deps.manifestPath, Owner: deps.owner, PathOf: darwin.PathOf},
+		Copies:       daemon.CopyFile{Path: deps.copiesPath, Owner: deps.owner},
+		PathOf:       darwin.PathOf,
 		Lookup:       deps.lookup,
 		Platform:     deps.platform,
 		Self:         self,

@@ -62,23 +62,31 @@ func LoadManifest(path string, ownerUID int) (Manifest, error) {
 		return Manifest{}, err
 	}
 	defer func() { _ = f.Close() }()
-	b, err := io.ReadAll(io.LimitReader(f, manifestMaxSize+1))
-	if err != nil {
-		return Manifest{}, fmt.Errorf("reading %s: %w", path, err)
-	}
-	if len(b) > manifestMaxSize {
-		return Manifest{}, fmt.Errorf("%s is larger than %d bytes", path, manifestMaxSize)
-	}
 	var m Manifest
-	dec := json.NewDecoder(bytes.NewReader(b))
-	dec.DisallowUnknownFields()
-	if err := dec.Decode(&m); err != nil {
-		return Manifest{}, fmt.Errorf("%s: %w", path, err)
+	if err := decodeTrusted(f, path, manifestMaxSize, &m); err != nil {
+		return Manifest{}, err
 	}
 	if m.V != 1 {
 		return Manifest{}, fmt.Errorf("%s: unknown manifest version %d", path, m.V)
 	}
 	return m, nil
+}
+
+// decodeTrusted reads the JSON in f, which is the file at path, into v.
+func decodeTrusted(f io.Reader, path string, limit int64, v any) error {
+	b, err := io.ReadAll(io.LimitReader(f, limit+1))
+	if err != nil {
+		return fmt.Errorf("reading %s: %w", path, err)
+	}
+	if int64(len(b)) > limit {
+		return fmt.Errorf("%s is larger than %d bytes", path, limit)
+	}
+	dec := json.NewDecoder(bytes.NewReader(b))
+	dec.DisallowUnknownFields()
+	if err := dec.Decode(v); err != nil {
+		return fmt.Errorf("%s: %w", path, err)
+	}
+	return nil
 }
 
 // Save writes the manifest atomically: a new temporary file in the same
@@ -90,13 +98,18 @@ func (m Manifest) Save(path string) error {
 	if err != nil {
 		return err
 	}
+	return writeTrustedFile(path, b)
+}
+
+// writeTrustedFile replaces path with b, readable only by its owner. See Save.
+func writeTrustedFile(path string, b []byte) error {
 	dir := filepath.Dir(path)
 	// 0755: the directory also holds config.yaml, which users may read; the
 	// manifest itself is 0600.
 	if err := os.MkdirAll(dir, 0o755); err != nil { //nolint:gosec // G301, see above
 		return err
 	}
-	tmp, err := os.CreateTemp(dir, ".manifest-*.json")
+	tmp, err := os.CreateTemp(dir, "."+filepath.Base(path)+"-*")
 	if err != nil {
 		return err
 	}

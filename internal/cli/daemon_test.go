@@ -74,6 +74,7 @@ func daemonRig(t *testing.T) (daemonDeps, chan func(event.Event) bool) {
 		euid:         func() int { return 0 },
 		loadConfig:   func() (config.Config, config.Source, error) { return cfg, config.SourceDefaults, nil },
 		manifestPath: filepath.Join(dir, "manifest.json"),
+		copiesPath:   filepath.Join(dir, "copies.json"),
 		owner:        os.Getuid(),
 		audit:        audit.Files{Path: filepath.Join(dir, "log", "audit.jsonl"), MaxSize: 1 << 20, Keep: 1, Owner: os.Getuid()},
 		socket:       ipc.Socket{Path: filepath.Join(dir, "s"), Owner: os.Getuid()},
@@ -85,6 +86,53 @@ func daemonRig(t *testing.T) (daemonDeps, chan func(event.Event) bool) {
 		lookup:   nobody{},
 		access:   func(int) (ipc.Access, error) { return ipc.Read, nil },
 	}, handles
+}
+
+// A copy of a decoy is still watched by the next daemon, also if it was moved
+// in between.
+func TestDaemonKeepsWatchingCopies(t *testing.T) {
+	deps, handles := daemonRig(t)
+	dir, err := filepath.EvalSymlinks(t.TempDir())
+	if err != nil {
+		t.Fatal(err)
+	}
+	m := bait.Manifest{V: 1, Home: "/Users/user", UID: os.Getuid(), Baits: []bait.Planted{{
+		Decoy: "exodus", Category: "wallet", Severity: bait.SeverityFreeze, Entries: []bait.Entry{{Path: "w/seed.seco"}},
+	}}}
+	if err := m.Save(deps.manifestPath); err != nil {
+		t.Fatal(err)
+	}
+	here, moved := filepath.Join(dir, "copy"), filepath.Join(dir, "moved")
+	if err := os.WriteFile(here, nil, 0o600); err != nil {
+		t.Fatal(err)
+	}
+	run := func(e event.Event) {
+		ctx, cancel := context.WithCancel(t.Context())
+		done := make(chan error, 1)
+		go func() { done <- runDaemon(ctx, io.Discard, deps) }()
+		handle := <-handles
+		e.Time = time.Now()
+		e.Process = event.Process{PID: 4242, PIDVersion: 3, SigningID: "a.out", SignatureValid: true, CDHash: "2222222222222222222222222222222222222222"}
+		handle(e)
+		cancel()
+		if err := <-done; err != nil {
+			t.Fatal(err)
+		}
+	}
+	run(event.Event{Op: event.OpClone, File: event.File{Path: "/Users/user/w/seed.seco"}, DestPath: here})
+	if err := os.Rename(here, moved); err != nil {
+		t.Fatal(err)
+	}
+	run(event.Event{Op: event.OpOpen, File: event.File{Path: moved}})
+	var got []string
+	if _, err := deps.audit.Read(func(r audit.Record, _ []byte) error {
+		if r.Kind == audit.KindDetection {
+			got = append(got, r.Detection.Kind+" "+filepath.Base(r.Bait))
+		}
+		return nil
+	}); err != nil || strings.Join(got, ", ") != "copy seed.seco, read moved" {
+		t.Errorf("%v, %v", got, err)
+	}
 }
 
 // A decoy's folder was moved while the daemon wasn't running (#178).

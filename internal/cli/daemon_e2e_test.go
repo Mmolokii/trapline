@@ -9,13 +9,16 @@
 package cli
 
 import (
+	"bytes"
 	"context"
+	"encoding/json"
 	"fmt"
 	"os"
 	"os/exec"
 	"path/filepath"
 	"slices"
 	"strings"
+	"sync"
 	"testing"
 	"time"
 
@@ -26,6 +29,8 @@ import (
 	"github.com/Mmolokii/trapline/internal/event"
 	"github.com/Mmolokii/trapline/internal/ipc"
 	"github.com/Mmolokii/trapline/internal/respond"
+	"github.com/Mmolokii/trapline/internal/source"
+	"github.com/Mmolokii/trapline/internal/source/eslogger"
 )
 
 func TestE2EDaemon(t *testing.T) {
@@ -43,6 +48,7 @@ func TestE2EDaemon(t *testing.T) {
 	}
 	deps := liveDaemonDeps()
 	deps.manifestPath = filepath.Join(dir, "manifest.json")
+	deps.copiesPath = filepath.Join(dir, "copies.json")
 	deps.audit.Path = filepath.Join(dir, "log", "audit.jsonl")
 	deps.socket = ipc.Socket{Path: filepath.Join(dir, "s"), Owner: 0}
 	deps.loadConfig = func() (config.Config, config.Source, error) {
@@ -113,6 +119,45 @@ func TestE2EDaemon(t *testing.T) {
 	t.Logf("%s by %s: %s with %s, %.1f ms after the open", recs[0].Detection.Kind, recs[0].Process.SigningID, recs[1].Action.Type, recs[1].Action.Method, recs[1].Action.LatencyMS)
 }
 
+// tracing prints what eslogger said about files in the folder called dir, and
+// whether the prefilter kept it, if the test fails.
+func tracing(t *testing.T, dir string, start startSource) startSource {
+	var mu sync.Mutex
+	var seen []string
+	t.Cleanup(func() {
+		mu.Lock()
+		defer mu.Unlock()
+		if t.Failed() {
+			t.Logf("events:\n%s", strings.Join(seen, "\n"))
+		}
+	})
+	return func(ctx context.Context, cfg eslogger.Config) (source.Source, error) {
+		keep := cfg.Keep
+		cfg.Keep = func(line []byte) bool {
+			kept := keep(line)
+			if bytes.Contains(line, []byte(dir)) {
+				var m struct {
+					Event map[string]any `json:"event"`
+				}
+				_ = json.Unmarshal(line, &m)
+				delete(m.Event, "exec") // long, and not about a file's name
+				if len(m.Event) > 0 {
+					e, _ := json.Marshal(m.Event)
+					mu.Lock()
+					if len(seen) < 500 {
+						seen = append(seen, fmt.Sprintf("kept=%v %s", kept, e))
+					}
+					mu.Unlock()
+				}
+			}
+			return kept
+		}
+		return start(ctx, cfg)
+	}
+}
+
+type startSource = func(ctx context.Context, cfg eslogger.Config) (source.Source, error)
+
 func await(t *testing.T, what string, ok func() bool) {
 	t.Helper()
 	for end := time.Now().Add(20 * time.Second); !ok(); time.Sleep(20 * time.Millisecond) {
@@ -135,6 +180,7 @@ func TestE2EDaemonMovedFolder(t *testing.T) {
 	t.Cleanup(func() { _ = os.RemoveAll(home) })
 	deps := liveDaemonDeps()
 	deps.manifestPath = filepath.Join(home, "manifest.json")
+	deps.copiesPath = filepath.Join(home, "copies.json")
 	deps.audit.Path = filepath.Join(home, "log", "audit.jsonl")
 	deps.socket = ipc.Socket{Path: filepath.Join(home, "s"), Owner: 0}
 	deps.loadConfig = func() (config.Config, config.Source, error) {
@@ -142,6 +188,7 @@ func TestE2EDaemonMovedFolder(t *testing.T) {
 		c.Mode = config.ModeLearning // freezes only unsigned programs, and these are Apple's
 		return c, config.SourceDefaults, nil
 	}
+	deps.start = tracing(t, filepath.Base(home), deps.start)
 	w := bait.Writer{Home: home, UID: os.Getuid(), GID: os.Getgid()}
 	m := bait.Manifest{V: 1, Home: home}
 	plant := func(decoy string) {
@@ -156,6 +203,8 @@ func TestE2EDaemonMovedFolder(t *testing.T) {
 	}
 	plant("exodus")
 	plant("electrum")
+	plant("bitcoin")
+	plant("atomic")
 	if err := m.Save(deps.manifestPath); err != nil {
 		t.Fatal(err)
 	}
@@ -217,14 +266,40 @@ func TestE2EDaemonMovedFolder(t *testing.T) {
 		incidents(9, "one of them was moved")
 		do("/bin/mv", "electrum-7f3a91", "five")
 		incidents(10, "the other was moved")
+		harmless := func(name string) {
+			if err := os.WriteFile(filepath.Join(home, name), []byte("harmless\n"), 0o600); err != nil {
+				t.Fatal(err)
+			}
+		}
+		harmless("note-7f3a91.txt")
+		do("/usr/bin/perl", "-e", call, "488", "note-7f3a91.txt", "two/seed.seco", "2")
+		incidents(11, "a file was swapped with a copy")
+		do("/bin/cat", "note-7f3a91.txt")
+		incidents(12, "the copy was read under its new name")
+		harmless("plain-7f3a91.txt")
+		do("/bin/mv", "-f", "plain-7f3a91.txt", "two/seed.seco") // the harmless file is there now
+		harmless("plain-7f3a91.txt")
+		do("/bin/mv", "-f", "plain-7f3a91.txt", "atomic-7f3a91/in/seed.seco")
+		incidents(13, "a decoy was overwritten")
+		harmless("plain-7f3a91.txt")
+		do("/bin/cat", "plain-7f3a91.txt") // no swap, so no incident
+		harmless("other-7f3a91.txt")
+		do("/usr/bin/perl", "-e", call, "488", "other-7f3a91.txt", "bitcoin-7f3a91/in/seed.seco", "2")
+		incidents(14, "a file was swapped with a decoy")
+		do("/bin/cat", "other-7f3a91.txt")
+		incidents(15, "the decoy was read under its new name")
 	})
-	run(func(incidents func(uint64, string)) { // knows only the manifest
+	run(func(incidents func(uint64, string)) { // knows only its files
 		do("/bin/mv", "four", "six")
 		incidents(1, "after a restart, a moved folder was renamed")
 		do("/bin/cat", "six/in/seed.seco")
 		incidents(2, "after a restart, a moved decoy was read")
 		do("/bin/cat", "five/in/seed.seco")
 		incidents(3, "after a restart, the other was read")
+		do("/bin/cat", "note-7f3a91.txt")
+		incidents(4, "after a restart, the copy was read")
+		do("/bin/cat", "other-7f3a91.txt")
+		incidents(5, "after a restart, the swapped decoy was read")
 	})
 	var got []string
 	if _, err := deps.audit.Read(func(r audit.Record, _ []byte) error {
@@ -242,10 +317,17 @@ func TestE2EDaemonMovedFolder(t *testing.T) {
 		"read exodus: H/two/seed.seco",
 		"move exodus: H/one/in/seed.seco > H/electrum-7f3a91/in/seed.seco",
 		"replace electrum: H/electrum-7f3a91/in/seed.seco > H/one/in/seed.seco",
-		"read electrum: H/one/in/seed.seco",             // two events for the swap would make this exodus
+		"read electrum: H/one/in/seed.seco",
 		"read electrum: H/electrum-7f3a91/in/seed.seco", // named after its path, where electrum was planted
 		"move electrum: H/one/in/seed.seco > H/four/in/seed.seco",
 		"move electrum: H/electrum-7f3a91/in/seed.seco > H/five/in/seed.seco",
+		"replace exodus: H/two/seed.seco > H/two/seed.seco", // the swap
+		"replace atomic: H/atomic-7f3a91/in/seed.seco > H/atomic-7f3a91/in/seed.seco",
+		"replace bitcoin: H/bitcoin-7f3a91/in/seed.seco > H/bitcoin-7f3a91/in/seed.seco",
+		"read bitcoin: H/other-7f3a91.txt",
+		"read bitcoin: H/other-7f3a91.txt", // by the next daemon
+		"read exodus: H/note-7f3a91.txt",
+		"read exodus: H/note-7f3a91.txt", // by the next daemon
 		"move electrum: H/four/in/seed.seco > H/six/in/seed.seco",
 		"read electrum: H/six/in/seed.seco",
 		"read exodus: H/five/in/seed.seco",
