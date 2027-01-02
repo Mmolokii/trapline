@@ -125,3 +125,31 @@ func TestFilesOnOtherComputersArentLookedAt(t *testing.T) {
 		t.Error("found")
 	}
 }
+
+// Events have the real path, so that is the one to watch.
+func TestFindSeesThroughALinkedFolder(t *testing.T) {
+	dir := t.TempDir()
+	d, e := filepath.Join(dir, "d"), filepath.Join(dir, "e")
+	if err := os.Mkdir(d, 0o700); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(filepath.Join(d, "copy"), nil, 0o600); err != nil {
+		t.Fatal(err)
+	}
+	c, _ := Copy{Path: filepath.Join(d, "copy")}.Identify()
+	if err := os.Rename(d, e); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.Symlink(e, d); err != nil {
+		t.Fatal(err)
+	}
+	now, ok := c.Find(func(string, uint64) (string, error) { return filepath.Join(e, "copy"), nil })
+	if !ok || now.Path != filepath.Join(e, "copy") {
+		t.Errorf("%v %+v", ok, now)
+	}
+	// If that leads nowhere, where it was seen is still right.
+	now, ok = c.Find(func(string, uint64) (string, error) { return filepath.Join(e, "other"), nil })
+	if !ok || now.Path != c.Path {
+		t.Errorf("%v %+v", ok, now)
+	}
+}

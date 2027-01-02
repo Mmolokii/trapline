@@ -273,3 +273,78 @@ func TestACopyOnAnAbsentVolumeIsKept(t *testing.T) {
 		_ = r.stop()
 	})
 }
+
+// The file that overwrote a copy must not be taken for the copy by the next
+// daemon.
+func TestAnOverwrittenCopyIsNotSaved(t *testing.T) {
+	synctest.Test(t, func(t *testing.T) {
+		dir := event.CanonicalPath(t.TempDir())
+		path, plain := filepath.Join(dir, "copy"), filepath.Join(dir, "plain")
+		for _, p := range []string{path, plain} {
+			if err := os.WriteFile(p, nil, 0o600); err != nil {
+				t.Fatal(err)
+			}
+		}
+		was, _ := bait.Copy{Path: path}.Identify()
+		other, _ := bait.Copy{Path: plain}.Identify()
+		store := &fakeCopies{}
+		r := start(t, func(o *Options) { o.Copies = store })
+		synctest.Wait()
+		p := thief(5)
+		r.os.add(p)
+		send := func(e event.Event) {
+			e.Time, e.Process = time.Now(), p
+			r.emit(e)
+			synctest.Wait()
+			time.Sleep(reloadEvery)
+			synctest.Wait()
+		}
+		send(event.Event{Op: event.OpClone, File: event.File{Path: seed}, DestPath: path})
+		if _, c := store.state(); len(c) != 1 {
+			t.Fatalf("%+v", c)
+		}
+		if err := os.Rename(plain, path); err != nil {
+			t.Fatal(err)
+		}
+		send(event.Event{
+			Op: event.OpRename, File: event.File{Path: plain, Dev: other.Dev, Inode: other.Inode},
+			DestPath: path, DestDev: was.Dev, DestInode: was.Inode,
+		})
+		if _, c := store.state(); len(c) != 0 {
+			t.Errorf("saved: %+v", c)
+		}
+		_ = r.stop()
+	})
+}
+
+// Swapping in a loop must not keep the daemon writing.
+func TestSwapsInALoopAreSavedNowAndThen(t *testing.T) {
+	synctest.Test(t, func(t *testing.T) {
+		store := &fakeCopies{}
+		r := start(t, func(o *Options) { o.Copies = store })
+		synctest.Wait()
+		dir := event.CanonicalPath(t.TempDir())
+		p := thief(5)
+		r.os.add(p)
+		const rounds = 20
+		for i := range rounds { // each is another real swap to find
+			path := filepath.Join(dir, fmt.Sprint(i))
+			if err := os.WriteFile(path, nil, 0o600); err != nil {
+				t.Fatal(err)
+			}
+			c, _ := bait.Copy{Path: path}.Identify()
+			r.emit(event.Event{Time: time.Now(), Op: event.OpRename, File: event.File{Path: path}, DestPath: seed, DestDev: c.Dev, DestInode: c.Inode, Process: p})
+			synctest.Wait()
+			time.Sleep(wakeRest / rounds)
+		}
+		if n, _ := store.state(); n > 2 {
+			t.Errorf("saved %d times in %v", n, wakeRest)
+		}
+		time.Sleep(wakeRest)
+		synctest.Wait()
+		if _, c := store.state(); len(c) != rounds {
+			t.Errorf("%d saved in the end, want %d", len(c), rounds)
+		}
+		_ = r.stop()
+	})
+}

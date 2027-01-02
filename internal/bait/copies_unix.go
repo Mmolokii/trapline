@@ -33,6 +33,15 @@ func (c Copy) Find(pathOf func(folder string, inode uint64) (string, error)) (Co
 		return now, ok && now.Inode == c.Inode && now.Birth == c.Birth
 	}
 	if now, ok := same(c.Path); ok {
+		// A folder in the path may be a link by now, and events have the real
+		// path.
+		if pathOf != nil {
+			if p, err := pathOf(filepath.Dir(c.Path), c.Inode); err == nil {
+				if there, ok := same(p); ok {
+					return there, true
+				}
+			}
+		}
 		return now, true
 	}
 	if pathOf == nil || c.Birth == 0 || !isLocal(c.Path) {

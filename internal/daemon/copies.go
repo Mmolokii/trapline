@@ -34,6 +34,9 @@ const (
 	// loadTries is how often a list that can't be read is tried, before it
 	// is replaced by a new one.
 	loadTries = 5
+	// wakeRest is the least time between two looks because of a swap, so that
+	// swapping in a loop doesn't keep the disk busy.
+	wakeRest = 200 * time.Millisecond
 )
 
 // copyKeeper looks after the copies in a goroutine of its own. It asks the
@@ -61,10 +64,15 @@ func (d *Daemon) startCopies() (stop func()) {
 		defer t.Stop()
 		d.guard("copies", k.pass)
 		close(first)
+		wake, rest := d.swapped, (<-chan time.Time)(nil)
 		for {
 			select {
 			case <-t.C:
-			case <-d.swapped:
+			case <-wake:
+				wake, rest = nil, time.After(wakeRest)
+			case <-rest:
+				wake, rest = d.swapped, nil
+				continue
 			case <-quit:
 				d.guard("copies", k.pass)
 				return

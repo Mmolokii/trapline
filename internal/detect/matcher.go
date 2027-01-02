@@ -112,11 +112,12 @@ type paths struct{ src, dst string }
 // files were where before it. So the second is no new swap, and proves that
 // the first was one. Swapping them back gives other inodes at those paths.
 type half struct {
-	file, dest  devIno
-	pid         int
-	pidver      uint32
-	at          time.Time
-	overwritten *Bait // the bait that the first seemed to overwrite with another file
+	file, dest devIno
+	pid        int
+	pidver     uint32
+	at         time.Time
+	landedOn   *Bait // the bait that the first landed on, if any
+	otherFile  bool  // the first brought a file there that isn't a bait
 }
 
 // halfWindow is how far apart the two can be. One system call makes both.
@@ -133,12 +134,10 @@ type Matcher struct {
 	// swapped are baits that a file was renamed onto. If the two were
 	// swapped, the bait is now at Path, where that file was. If it was
 	// overwritten, no file has its inode any more. The event is the same, so
-	// these count only once their inode is seen. order is oldest first.
-	swapped map[devIno]Bait
-	order   []devIno
+	// these count only once their inode is seen.
+	swapped recent[devIno, Bait]
 	// halves are the renames whose mirror image may follow (half).
-	halves         map[paths]half
-	halfOrder      []paths
+	halves         recent[paths, half]
 	maxDerivatives int
 }
 
@@ -146,7 +145,7 @@ type Matcher struct {
 // an absolute path are skipped; a bait without an inode is indexed by path
 // only.
 func New(baits []Bait) *Matcher {
-	m := &Matcher{maxDerivatives: MaxDerivatives, halves: map[paths]half{}}
+	m := &Matcher{maxDerivatives: MaxDerivatives}
 	m.Replace(baits)
 	return m
 }
@@ -183,11 +182,9 @@ func (m *Matcher) Replace(baits []Bait) {
 		b.Origin, b.Gone, b.Now = "", false, ""
 		m.track(b, now)
 	}
-	swapped := m.swapped
-	m.swapped = map[devIno]Bait{}
-	for k, b := range swapped {
-		if origin, ok := m.byPath[b.Origin]; ok && origin.Origin == "" {
-			m.swapped[k] = b
+	for k, b := range m.swapped.all() {
+		if origin, ok := m.byPath[b.Origin]; !ok || origin.Origin != "" {
+			m.swapped.drop(k)
 		}
 	}
 	for p, b := range old {
@@ -211,8 +208,13 @@ func (m *Matcher) Needles() []string {
 	for p := range m.byPath {
 		out = append(append(out, p), folders(p)...)
 	}
-	for _, b := range m.swapped {
+	for _, b := range m.swapped.all() {
 		out = append(append(out, b.Path), folders(b.Path)...)
+	}
+	for p, h := range m.halves.all() {
+		if h.landedOn != nil { // secondHalf would watch it
+			out = append(append(out, p.dst), folders(p.dst)...)
+		}
 	}
 	slices.Sort(out)
 	return slices.Compact(out)
@@ -239,13 +241,13 @@ func folders(p string) []string {
 func (m *Matcher) Copies() ([]Bait, uint64) {
 	m.mu.Lock()
 	defer m.mu.Unlock()
-	out := make([]Bait, 0, m.derivatives+len(m.swapped))
+	out := make([]Bait, 0, m.derivatives+len(m.swapped.m))
 	for _, b := range m.byPath {
 		if b.Origin != "" {
 			out = append(out, b)
 		}
 	}
-	for _, b := range m.swapped {
+	for _, b := range m.swapped.all() {
 		out = append(out, b)
 	}
 	slices.SortFunc(out, func(a, b Bait) int {
@@ -259,7 +261,7 @@ func (m *Matcher) Copies() ([]Bait, uint64) {
 func (m *Matcher) Confirm(b Bait) []string {
 	m.mu.Lock()
 	defer m.mu.Unlock()
-	if now, ok := m.swapped[devIno{b.Dev, b.Inode}]; !ok || now.Path != b.Path {
+	if now, ok := m.swapped.get(devIno{b.Dev, b.Inode}); !ok || now.Path != b.Path {
 		return nil // an event said more meanwhile
 	}
 	m.settle(b)
@@ -301,7 +303,7 @@ func (m *Matcher) lookup(path string, f event.File) (Bait, bool) {
 	if b, ok := m.byPath[path]; ok {
 		return b, true
 	}
-	if b, ok := m.swapped[devIno{f.Dev, f.Inode}]; ok {
+	if b, ok := m.swapped.get(devIno{f.Dev, f.Inode}); ok {
 		b.Path = path
 		return m.settle(b), true
 	}
@@ -336,16 +338,8 @@ func (m *Matcher) track(b Bait, dst string) (added []string, untracked bool) {
 
 // maybeSwapped remembers that b may be at path now, as the file it was.
 func (m *Matcher) maybeSwapped(b Bait, path string, was devIno) {
-	for len(m.swapped) >= m.maxDerivatives && len(m.order) > 0 {
-		delete(m.swapped, m.order[0])
-		m.order = m.order[1:]
-	}
-	if len(m.order) >= 2*m.maxDerivatives { // most have been settled
-		m.order = slices.DeleteFunc(m.order, func(k devIno) bool { _, ok := m.swapped[k]; return !ok })
-	}
 	b.Path, b.Dev, b.Inode, b.Origin = path, was.dev, was.ino, b.Root()
-	m.swapped[was] = b
-	m.order = append(m.order, was)
+	m.swapped.set(was, b, m.maxDerivatives)
 	m.changes++
 }
 
@@ -357,7 +351,7 @@ func (m *Matcher) settle(b Bait) Bait {
 		origin = b
 	}
 	if _, untracked := m.track(origin, b.Path); !untracked {
-		delete(m.swapped, devIno{b.Dev, b.Inode})
+		m.swapped.drop(devIno{b.Dev, b.Inode})
 	}
 	b.Dev, b.Inode = 0, 0
 	return b
@@ -377,6 +371,13 @@ func (m *Matcher) forget(b Bait, from string) {
 		delete(m.byPath, b.Path)
 		m.derivatives--
 		m.changes++
+	}
+}
+
+// forgetCopy stops tracking what is at path, unless a bait was planted there.
+func (m *Matcher) forgetCopy(path string) {
+	if b, ok := m.byPath[path]; ok && b.Origin != "" {
+		m.forget(b, path)
 	}
 }
 
@@ -407,16 +408,13 @@ func (m *Matcher) Match(e event.Event) []Hit {
 		landed, onBait = m.lookup(dst, was)
 	}
 	var hits []Hit
-	var overwritten *Bait
+	before := m.changes
 	if b, ok := m.lookup(src, e.File); ok {
 		if h, ok := m.sourceHit(b, e, dst); ok {
 			hits = append(hits, h)
 		}
 	} else if dst != "" && (e.Op == event.OpRename || e.Op == event.OpClone) {
 		hits = m.folderHits(e, src, dst)
-	}
-	if onBait && len(hits) == 0 {
-		overwritten = &landed
 	}
 	if onBait {
 		delete(m.gone, landed.Path)
@@ -425,21 +423,30 @@ func (m *Matcher) Match(e event.Event) []Hit {
 		case event.OpRename:
 			// It can be a swap (renamex_np) only if a file was there, and
 			// that file must be the bait, if its inode is known.
-			k := devIno{was.Dev, was.Inode}
-			if was.Inode != 0 && (landed.Inode == 0 || k == devIno{landed.Dev, landed.Inode}) {
-				m.maybeSwapped(landed, src, k)
-				h.Added = []string{src}
+			if k := (devIno{was.Dev, was.Inode}); was.Inode != 0 {
+				if landed.Inode == 0 || k == (devIno{landed.Dev, landed.Inode}) {
+					m.maybeSwapped(landed, src, k)
+				}
+				if len(hits) == 0 {
+					m.forgetCopy(dst) // either way, the other file is there now
+				}
+				h.Added = []string{src} // secondHalf may watch it
 			}
 		case event.OpExchangeData:
 			h.Added, h.Untracked = m.track(landed, src)
 		}
 		hits = append(hits, h)
 	}
-	if e.Op == event.OpRename && len(hits) > 0 && e.File.Inode != 0 && was.Inode != 0 && !itself {
-		m.expectHalf(paths{dst, src}, half{
+	// A swap of folders can matter without a hit: m.swapped moves along.
+	if e.Op == event.OpRename && (len(hits) > 0 || m.changes != before) && e.File.Inode != 0 && was.Inode != 0 && !itself {
+		next := half{
 			file: devIno{was.Dev, was.Inode}, dest: devIno{e.File.Dev, e.File.Inode},
-			pid: e.Process.PID, pidver: e.Process.PIDVersion, at: e.Time, overwritten: overwritten,
-		})
+			pid: e.Process.PID, pidver: e.Process.PIDVersion, at: e.Time,
+		}
+		if onBait {
+			next.landedOn, next.otherFile = &landed, len(hits) == 1
+		}
+		m.halves.set(paths{dst, src}, next, m.maxDerivatives)
 	}
 	for i := range hits {
 		for _, p := range hits[i].Added {
@@ -451,36 +458,26 @@ func (m *Matcher) Match(e event.Event) []Hit {
 	return hits
 }
 
-func (m *Matcher) expectHalf(p paths, h half) {
-	if _, ok := m.halves[p]; !ok {
-		for len(m.halfOrder) >= m.maxDerivatives {
-			delete(m.halves, m.halfOrder[0])
-			m.halfOrder = m.halfOrder[1:]
-		}
-		m.halfOrder = append(m.halfOrder, p)
-	}
-	m.halves[p] = h
-}
-
 // secondHalf reports whether e is the second event of a swap. The first has
 // raised the incident and added the needles.
 func (m *Matcher) secondHalf(e event.Event, src, dst string) bool {
 	p := paths{src, dst}
-	h, ok := m.halves[p]
+	h, ok := m.halves.get(p)
 	if !ok {
 		return false
 	}
-	delete(m.halves, p) // whatever e is, a later one isn't the second half
-	m.halfOrder = slices.DeleteFunc(m.halfOrder, func(o paths) bool { return o == p })
+	m.halves.drop(p) // whatever e is, a later one isn't the second half
 	if h.file != (devIno{e.File.Dev, e.File.Inode}) || h.dest != (devIno{e.DestDev, e.DestInode}) ||
 		h.pid != e.Process.PID || h.pidver != e.Process.PIDVersion || e.Time.Sub(h.at).Abs() > halfWindow {
 		return false
 	}
-	if b, ok := m.swapped[h.file]; ok && b.Path == dst {
-		m.settle(b)
-	}
-	if h.overwritten != nil {
-		m.forget(*h.overwritten, h.overwritten.Path) // the other file is there now
+	if h.landedOn != nil {
+		// What was there is at dst now, whichever file it was.
+		m.swapped.drop(h.file)
+		m.track(*h.landedOn, dst)
+		if src == h.landedOn.Path && h.otherFile {
+			m.forget(*h.landedOn, src)
+		}
 	}
 	return true
 }
@@ -531,14 +528,14 @@ func (m *Matcher) folderHits(e event.Event, src, dst string) []Hit {
 		kind = KindCopy
 	} else {
 		// A folder with files in it can't be renamed onto, only swapped
-		// (renamex_np), so what was in dst is in src now. Unless it is there
-		// because a reload found it before this event.
+		// (renamex_np), so what was in dst is in src now. If there was no
+		// dst, a reload found them there before this event.
 		arrives := make(map[string]string, len(files))
 		for _, b := range files {
 			arrives[dst+b.Path[len(src):]] = b.Root()
 		}
 		if !strings.EqualFold(src, dst) { // not only a change of case
-			swapped = slices.DeleteFunc(m.inside(dst), func(d Bait) bool { return arrives[d.Path] == d.Root() })
+			swapped = slices.DeleteFunc(m.inside(dst), func(d Bait) bool { return e.DestInode == 0 && arrives[d.Path] == d.Root() })
 		}
 		// Both sides are forgotten before either is tracked: they can hold
 		// files of the same names.
@@ -547,7 +544,7 @@ func (m *Matcher) folderHits(e event.Event, src, dst string) []Hit {
 		}
 	}
 	if kind == KindMove {
-		for k, b := range m.swapped {
+		for k, b := range m.swapped.all() {
 			switch {
 			case within(b.Path, src):
 				b.Path = dst + b.Path[len(src):]
@@ -556,7 +553,7 @@ func (m *Matcher) folderHits(e event.Event, src, dst string) []Hit {
 			default:
 				continue
 			}
-			m.swapped[k] = b
+			m.swapped.change(k, b)
 			m.changes++
 		}
 	}

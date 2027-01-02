@@ -171,20 +171,19 @@ func TestReplaceKeepsPossibleSwaps(t *testing.T) {
 func TestPossibleSwapsAreBounded(t *testing.T) {
 	m := New(testBaits())
 	m.maxDerivatives = 3
-	m.Match(ev(event.OpClone, seed, dest("/Users/u/copy")))
 	for i := range uint64(50) {
+		m.Match(ev(event.OpClone, seed, dest("/Users/u/copy")))
 		m.Match(ev(event.OpRename, fmt.Sprintf("%s%d", note, i), inode(1, 1000+i), dest("/Users/u/copy"), lands(1, 2000+i)))
 		if i%2 == 0 {
 			m.Match(ev(event.OpOpen, note, inode(1, 2000+i))) // it was one
 			m.Match(ev(event.OpUnlink, note))
 		}
 	}
-	if len(m.swapped) > 3 || len(m.order) > 7 || m.Derivatives() != 1 {
-		t.Errorf("%d possible swaps, %d in order, %d derivatives", len(m.swapped), len(m.order), m.Derivatives())
+	if len(m.swapped.m) > 3 || len(m.swapped.order) > 7 || m.Derivatives() != 0 {
+		t.Errorf("%d possible swaps, %d in order, %d derivatives", len(m.swapped.m), len(m.swapped.order), m.Derivatives())
 	}
-	// The newest are kept, and real copies aren't pushed out.
+	// The newest are kept.
 	wantHits(t, "newest", m.Match(ev(event.OpOpen, note+"49", inode(1, 2049))), KindRead)
-	wantHits(t, "the copy", m.Match(ev(event.OpOpen, "/Users/u/copy")), KindRead)
 }
 
 func TestWhatIsNoPossibleSwap(t *testing.T) {
@@ -216,14 +215,14 @@ func TestSwappingTwoDecoys(t *testing.T) {
 func TestSettledSwapsAreForgotten(t *testing.T) {
 	m := New(testBaits())
 	m.maxDerivatives = 3
-	m.Match(ev(event.OpClone, seed, dest("/Users/u/copy")))
 	for i := range uint64(50) {
+		m.Match(ev(event.OpClone, seed, dest("/Users/u/copy")))
 		m.Match(ev(event.OpRename, note, inode(1, 1000+i), dest("/Users/u/copy"), lands(1, 2000+i)))
 		m.Match(ev(event.OpOpen, note, inode(1, 2000+i)))
 		m.Match(ev(event.OpUnlink, note))
 	}
-	if len(m.swapped) != 0 || len(m.order) > 7 {
-		t.Errorf("%d possible swaps, %d in order", len(m.swapped), len(m.order))
+	if len(m.swapped.m) != 0 || len(m.swapped.order) > 7 {
+		t.Errorf("%d possible swaps, %d in order", len(m.swapped.m), len(m.swapped.order))
 	}
 }
 
@@ -233,6 +232,7 @@ func TestASwapAtTheLimit(t *testing.T) {
 	m.maxDerivatives = 1
 	m.Match(ev(event.OpClone, seed, dest("/Users/u/copy")))
 	m.Match(ev(event.OpRename, note, inode(1, 7), dest("/Users/u/copy"), lands(1, 300)))
+	m.Match(ev(event.OpClone, seed, dest("/Users/u/another"))) // the last one there is room for
 	for range 2 {
 		wantHits(t, "read", m.Match(ev(event.OpOpen, note, inode(1, 300))), KindRead)
 	}
@@ -281,6 +281,9 @@ func TestBothHalvesOfASwap(t *testing.T) {
 					}
 				}
 				wantHits(t, what+": second half", m.Match(b))
+				if c, _ := m.Copies(); len(c) != 1 || c[0].Path != note || c[0].Inode != 0 {
+					t.Errorf("%s: copies: %+v", what, c)
+				}
 				wantHits(t, what+": the decoy", m.Match(ev(event.OpOpen, note, inode(1, ino))), KindRead)
 				if path == other {
 					wantHits(t, what+": the harmless file", m.Match(ev(event.OpOpen, path, inode(1, 7))))
@@ -351,8 +354,8 @@ func TestWhatIsNoSecondHalf(t *testing.T) {
 		if h := m.Match(e); len(h) == 0 {
 			t.Errorf("%s: ignored", what)
 		}
-		if len(m.halves) != 1 || len(m.halfOrder) != 1 { // only its own
-			t.Errorf("%s: %d expected, %d in order", what, len(m.halves), len(m.halfOrder))
+		if len(m.halves.m) != 1 { // only its own
+			t.Errorf("%s: %d expected", what, len(m.halves.m))
 		}
 	}
 	m := New(testBaits())
@@ -369,7 +372,81 @@ func TestExpectedHalvesAreBounded(t *testing.T) {
 	for i := range uint64(20) {
 		m.Match(ev(event.OpRename, fmt.Sprintf("%s%d", note, i), inode(1, 1000+i), dest(seed), lands(1, 100)))
 	}
-	if len(m.halves) != 3 || len(m.halfOrder) != 3 {
-		t.Errorf("%d expected, %d in order", len(m.halves), len(m.halfOrder))
+	if len(m.halves.m) != 3 || len(m.halves.order) > 6 {
+		t.Errorf("%d expected, %d in order", len(m.halves.m), len(m.halves.order))
+	}
+}
+
+// An overwritten copy is gone: the file there now isn't one, and must not be
+// saved as one.
+func TestAnOverwrittenCopyIsForgotten(t *testing.T) {
+	m := New(testBaits())
+	m.Match(ev(event.OpClone, seed, dest("/Users/u/copy")))
+	wantHits(t, "overwrite", m.Match(ev(event.OpRename, note, inode(1, 7), dest("/Users/u/copy"), lands(1, 300))), KindReplace)
+	wantHits(t, "the other file", m.Match(ev(event.OpOpen, "/Users/u/copy", inode(1, 7))))
+	wantHits(t, "it moves", m.Match(ev(event.OpRename, "/Users/u/copy", inode(1, 7), dest("/Users/u/work.txt"))))
+	for _, c := range func() []Bait { c, _ := m.Copies(); return c }() {
+		if c.Inode != 300 {
+			t.Errorf("still a copy: %+v", c)
+		}
+	}
+}
+
+// What the second half shows counts, even if the first one's inode was
+// unknown, or the file has been seen under another spelling since.
+func TestTheSecondHalfAlwaysTracks(t *testing.T) {
+	m := New(testBaits())
+	m.Match(ev(event.OpRename, "/Users/u/tmp", inode(1, 55), dest(seed), lands(1, 100))) // saved anew
+	first := m.Match(ev(event.OpRename, note, inode(1, 7), dest(seed), lands(1, 55)))
+	if len(first) != 1 || !slices.Contains(first[0].Added, note) {
+		t.Errorf("first half: %+v", first)
+	}
+	if !slices.Contains(m.Needles(), note) {
+		t.Error("a reload between the two would forget to look for it")
+	}
+	m.Match(ev(event.OpRename, seed, inode(1, 55), dest(note), lands(1, 7)))
+	wantHits(t, "rewritten decoy", m.Match(ev(event.OpOpen, note, inode(1, 55))), KindRead)
+
+	m = New(testBaits())
+	m.Match(ev(event.OpClone, seed, dest("/Users/u/copy")))
+	m.Match(ev(event.OpRename, note, inode(1, 7), dest("/Users/u/copy"), lands(1, 300)))
+	m.Match(ev(event.OpOpen, "/Users/u/NOTE", inode(1, 300)))
+	m.Match(ev(event.OpRename, "/Users/u/copy", inode(1, 300), dest(note), lands(1, 7)))
+	wantHits(t, "after another spelling", m.Match(ev(event.OpOpen, note, inode(1, 300))), KindRead)
+}
+
+func TestSwappingFoldersWithCopiesOfOneDecoy(t *testing.T) {
+	m := New(testBaits())
+	m.Match(ev(event.OpClone, filepath.Dir(seed), inode(1, 50), dest("/Users/u/p")))
+	m.Match(ev(event.OpClone, filepath.Dir(seed), inode(1, 50), dest("/Users/u/q")))
+	m.Match(ev(event.OpRename, "/Users/u/p", inode(1, 51), dest("/Users/u/q"), lands(1, 52)))
+	for _, f := range []string{"/Users/u/p/", "/Users/u/q/"} {
+		wantHits(t, f, m.Match(ev(event.OpOpen, f+filepath.Base(seed))), KindRead)
+	}
+}
+
+func TestTheSameSwapOverAndOverTakesNoMemory(t *testing.T) {
+	m := New(testBaits())
+	m.maxDerivatives = 3
+	for range 1000 {
+		m.Match(ev(event.OpLink, seed, inode(1, 100), dest("/Users/u/h")))
+		m.Match(ev(event.OpRename, note, inode(1, 7), dest("/Users/u/h"), lands(1, 100)))
+		m.Match(ev(event.OpUnlink, "/Users/u/h", inode(1, 7)))
+	}
+	if len(m.swapped.order) > 6 || len(m.halves.order) > 6 {
+		t.Errorf("%d and %d in order", len(m.swapped.order), len(m.halves.order))
+	}
+}
+
+// The swapped decoy isn't confirmed yet, so moving its folder is no hit. Its
+// place must still be right after both halves.
+func TestAFolderSwapWithAnUnconfirmedDecoy(t *testing.T) {
+	const p, q = "/Users/u/p", "/Users/u/q"
+	m := New(testBaits())
+	m.Match(ev(event.OpRename, p+"/x", inode(1, 7), dest(seed), lands(1, 100)))
+	wantHits(t, "first half", m.Match(ev(event.OpRename, p, inode(1, 50), dest(q), lands(1, 51))))
+	wantHits(t, "second half", m.Match(ev(event.OpRename, q, inode(1, 51), dest(p), lands(1, 50))))
+	if c, _ := m.Copies(); len(c) != 1 || c[0].Path != q+"/x" {
+		t.Errorf("%+v", c)
 	}
 }
