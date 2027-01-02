@@ -1,6 +1,6 @@
 # Progress
 
-_Last updated: 2027-01-01_ · **Build mode** (no learner tasks)
+_Last updated: 2027-01-02_ · **Build mode** (no learner tasks)
 
 > Narrative status. The [Trapline board](https://github.com/users/Mmolokii/projects/6) and its issues are the system of record for individual pieces of work. The plan is [docs/BUILD_PROMPT.md](docs/BUILD_PROMPT.md).
 
@@ -11,10 +11,10 @@ _Last updated: 2027-01-01_ · **Build mode** (no learner tasks)
 | M0 · Foundations | ✅ Done ([#2](https://github.com/Mmolokii/trapline/pull/2)) |
 | M1 · Event source | ✅ Done (#10 closes it) |
 | M2 · Bait engine | ✅ Done (closing real-Mac run, 2026-12-01) |
-| M3 · Detection | 🟡 In progress |
-| M4 · Response | 🟡 In progress |
+| M3 · Detection | ✅ Done |
+| M4 · Response | ✅ Done |
 | M5 · Daemon, IPC and CLI | 🟡 In progress |
-| M5.5 · Dogfood week | ⚪ Not started |
+| M5.5 · Dogfood week | 🟡 In progress (the week itself, #37, hasn't started) |
 | M6 · Alerts and UX | 🟡 In progress |
 | M7 · Packaging and release | ⚪ Not started |
 | M8 · Hardening and v1.0 | 🟡 In progress |
@@ -42,9 +42,6 @@ _Last updated: 2027-01-01_ · **Build mode** (no learner tasks)
 - Branch protection: ruleset `main` with 7 required checks, squash only, no bypass ([docs/branch-protection.md](docs/branch-protection.md)); Dependabot alerts and private vulnerability reporting on
 - 10 GitHub milestones (M0–M8 plus M5.5), 51 issues with acceptance criteria (#3–#53), all on the [project board](https://github.com/users/Mmolokii/projects/6)
 - M1 starts with the spike in #3
-
-**Next**
-- M3 · Detection: #21 matcher, then #23 allowlist and own-process filter, #22 enrichment, #24 the edge-case matrix (see the M3 status below)
 
 ## M1 status
 
@@ -100,17 +97,20 @@ _Last updated: 2027-01-01_ · **Build mode** (no learner tasks)
 
 M2's definition of done is met: five categories planted on a real Mac, remove leaves nothing, re-running is idempotent, and the property tests pass (real formats, unique per install, no "trapline"). Known gaps carried forward are listed under each issue above (Electrum addresses not derived from the xpub, Chrome's other profile files, one Chrome version's schema for every browser, Opera's layout unverified).
 
-**Next**
-- M3 · Detection. The measured inputs from M2: Spotlight's `mds` and `mdworker_shared` open every new decoy within ~2 s of planting and must be allowed by code-signing identity (ADR 0005, ADR 0013). The daemon must ignore its own opens. A stealer without Full Disk Access is still reported (#80)
+**Passed on to M3**
+- The measured inputs from M2: Spotlight's `mds` and `mdworker_shared` open every new decoy within ~2 s of planting and must be allowed by code-signing identity (ADR 0005, ADR 0013). The daemon must ignore its own opens. A stealer without Full Disk Access is still reported (#80)
 
 ## Decisions pending (the author's)
 
-- How the daemon tells an admin from malware running as that admin (threat T17), before #33.
+- Whether Trapline may freeze Apple's shells when they run a script (#126).
+- Whether learning mode ends by itself or only suggests it (#171).
 - Apple Developer Program membership (USD 99/yr): needed for a signed, notarized `.pkg` in M7, and for an Endpoint Security entitlement request later.
 
 ## Known issues
 
-- None yet.
+- Under heavy load, events arrive seconds late or not at all (#109).
+- A stealer written as a shell script is noticed but usually not stopped (#126).
+- On GitHub's small runners, freezes sometimes take over a second, because eslogger falls behind (#155).
 
 ## M4 status
 
@@ -133,13 +133,13 @@ M2's definition of done is met: five categories planted on a real Mac, remove le
   - **App Store apps** count as notarized; they aren't, so Word's widget would have been frozen.
   - **Online lookup.** 35 of 43 team-signed command-line programs on the test Mac looked un-notarized offline. For 31 of them Apple had a ticket, so an offline "no" is followed by one online lookup.
   - **Cost.** About 2 ms offline, 0.3–0.4 s when Apple is asked ([performance.md](docs/performance.md))
-- **#26**: the responder freezes, resumes and kills (`internal/respond`, `darwin.Control`). Nothing calls it until the daemon (M5).
+- **#26**: the responder freezes, resumes and kills (`internal/respond`, `darwin.Control`). The daemon calls it (#31).
   - **Right process or nothing.** The PID and pidversion are checked before every action, and again after `pid_suspend`, which takes only a PID.
   - **Confirmed.** A freeze counts once the task's suspend count shows it (the state in `ps` doesn't change), a kill once the process is gone.
   - **Protected.** PID 0 and 1, Trapline's own processes and 29 critical Apple services are never frozen or killed.
   - **Freeze scope.** The offender, then its ancestors up to the first platform binary or allowed program, each judged by the policy.
   - **Live as root** (`make e2e-respond`) on macOS 27.2.1 with SIP enabled, and on the macOS 26 and 15 runners: `pid_suspend` froze the process, SIGCONT didn't wake it, resume did, and kill worked while frozen. Coverage 94.9%, 32 deliberate bugs caught
-- **#27**: the audit log (`internal/audit`) and `trapline logs`. The daemon starts writing to it in M5.
+- **#27**: the audit log (`internal/audit`) and `trapline logs`. The daemon writes it (#31).
   - **One line per detection and per action**, each readable on its own and flushed to disk before `Append` returns: 3.8 ms per record on the M4 ([performance.md](docs/performance.md)), so the daemon must freeze before it logs.
   - **Crash test.** The writer is killed with SIGKILL, once halfway through a record and five times at other moments. Every record it had reported as written was read back, and the log could be continued.
   - **Rotation** at 10 MB with 5 older files. An interrupted or failed rotation loses nothing, and a log that was moved or deleted is started again.
@@ -229,4 +229,4 @@ M2's definition of done is met: five categories planted on a real Mac, remove le
   - **Who is asking** comes from the kernel, and what they may do is looked up for every request, so a user who loses admin rights or the console loses access at once.
   - **Fails closed**: a method that doesn't say what it needs is a change, and a failed lookup is no access.
   - **Tests**: the real socket on macOS, every refusal, and a fuzz test (627,044 inputs in 40 s, no failure). Coverage 94.2%, 32 deliberate bugs caught.
-  - **Open** (threat T17): most Mac users are admins, so malware running as one could ask for a change. Needs a decision before #33
+  - **Open** (threat T17): most Mac users are admins, so malware running as one could ask for a change. Decided: resume, kill and allow will need `sudo`. Comes with #33
