@@ -397,7 +397,7 @@ func identify(st *unix.Stat_t, e Entry) match {
 // that it is the same file.
 func (w Writer) Locate(checks []CheckResult, pathOf func(folder string, inode uint64) (string, error)) {
 	for i, c := range checks {
-		if c.Entry.Dir || c.Entry.Birth == 0 || (c.State != Absent && c.State != Replaced) {
+		if c.Entry.Dir || (c.State != Absent && c.State != Replaced) {
 			continue
 		}
 		p, err := pathOf(w.Home, c.Entry.Inode)

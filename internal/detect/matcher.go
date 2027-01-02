@@ -139,7 +139,7 @@ func (m *Matcher) Replace(baits []Bait) {
 		}
 		// A move that only the check has seen so far still has an event to
 		// come, and that one must be a hit.
-		if was, known := old[b.Path]; b.Gone && (!known || was.Origin != "" || oldGone[b.Path]) {
+		if _, known := old[b.Path]; b.Gone && (!known || oldGone[b.Path]) {
 			m.gone[b.Path] = true
 		}
 		b.Origin, b.Gone, b.Now = "", false, ""

@@ -24,6 +24,10 @@ func TestLocateFindsOnlyTheSameFile(t *testing.T) {
 	if birthOf(&st) == 0 {
 		t.Skip("no birth times here")
 	}
+	var dir unix.Stat_t
+	if err := unix.Lstat(home, &dir); err != nil {
+		t.Fatal(err)
+	}
 	e := Entry{Path: "old", Inode: st.Ino, Birth: birthOf(&st)}
 	found := func(folder string, ino uint64) (string, error) {
 		if folder != home || ino != e.Inode {
@@ -44,7 +48,7 @@ func TestLocateFindsOnlyTheSameFile(t *testing.T) {
 		"deleted":       {CheckResult{Entry: e, State: Absent}, func(string, uint64) (string, error) { return "", errors.New("gone") }, false},
 		"number reused": {CheckResult{Entry: with(func(e *Entry) { e.Birth++ }), State: Absent}, found, false},
 		"no birth time": {CheckResult{Entry: with(func(e *Entry) { e.Birth = 0 }), State: Absent}, found, false},
-		"a folder":      {CheckResult{Entry: with(func(e *Entry) { e.Dir = true }), State: Absent}, found, false},
+		"a folder":      {CheckResult{Entry: Entry{Path: "old", Dir: true, Inode: dir.Ino, Birth: birthOf(&dir)}, State: Absent}, func(string, uint64) (string, error) { return home, nil }, false},
 		"path is wrong": {CheckResult{Entry: e, State: Absent}, func(string, uint64) (string, error) { return now + "x", nil }, false},
 	} {
 		checks := []CheckResult{c.check}

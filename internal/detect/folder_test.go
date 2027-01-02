@@ -109,6 +109,7 @@ func TestADecoyThatIsGoneDoesntMoveWithItsFolder(t *testing.T) {
 		"deleted":            {[]event.Event{ev(event.OpUnlink, seed)}, nil},
 		"deleted by inode":   {[]event.Event{ev(event.OpUnlink, "/Users/u/Library/Application Support/Exodus/exodus.wallet/SEED.seco", inode(1, 100))}, nil},
 		"moved away":         {[]event.Event{ev(event.OpRename, seed, dest("/private/tmp/x"))}, nil},
+		"moved, then read":   {[]event.Event{ev(event.OpRename, seed, dest("/private/tmp/x")), ev(event.OpOpen, "/private/tmp/X", inode(1, 100))}, nil},
 		"hard link deleted":  {[]event.Event{ev(event.OpUnlink, "/private/tmp/link", inode(1, 100))}, []Kind{KindMove}},
 		"put back by a move": {[]event.Event{ev(event.OpUnlink, seed), ev(event.OpRename, "/private/tmp/x", dest(seed))}, []Kind{KindMove}},
 		"written again":      {[]event.Event{ev(event.OpUnlink, seed), ev(event.OpOpen, seed)}, []Kind{KindMove}},
