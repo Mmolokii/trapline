@@ -11,6 +11,10 @@ import (
 // they stay watched after a restart. Only root can read it, like the manifest.
 const DefaultCopiesPath = "/Library/Application Support/Trapline/copies.json"
 
+// copiesMaxSize has room for twice detect.MaxDerivatives of the longest paths,
+// with every byte escaped.
+const copiesMaxSize = 64 << 20
+
 // Copy is a file that was made from a bait, or a bait under a new name.
 type Copy struct {
 	// Path and Origin, the bait it came from, are absolute.
@@ -40,7 +44,7 @@ func LoadCopies(path string, ownerUID int) ([]Copy, error) {
 	}
 	defer func() { _ = f.Close() }()
 	var c copiesFile
-	if err := decodeTrusted(f, path, &c); err != nil {
+	if err := decodeTrusted(f, path, copiesMaxSize, &c); err != nil {
 		return nil, err
 	}
 	if c.V != 1 {

@@ -158,6 +158,7 @@ func TestE2EDaemonMovedFolder(t *testing.T) {
 	}
 	plant("exodus")
 	plant("electrum")
+	plant("bitcoin")
 	if err := m.Save(deps.manifestPath); err != nil {
 		t.Fatal(err)
 	}
@@ -219,15 +220,28 @@ func TestE2EDaemonMovedFolder(t *testing.T) {
 		incidents(9, "one of them was moved")
 		do("/bin/mv", "electrum-7f3a91", "five")
 		incidents(10, "the other was moved")
-		if err := os.WriteFile(filepath.Join(home, "note-7f3a91.txt"), []byte("harmless\n"), 0o600); err != nil {
-			t.Fatal(err)
+		harmless := func(name string) {
+			if err := os.WriteFile(filepath.Join(home, name), []byte("harmless\n"), 0o600); err != nil {
+				t.Fatal(err)
+			}
 		}
+		harmless("note-7f3a91.txt")
 		do("/usr/bin/perl", "-e", call, "488", "note-7f3a91.txt", "two/seed.seco", "2")
 		incidents(11, "a file was swapped with a copy")
 		do("/bin/cat", "note-7f3a91.txt")
 		incidents(12, "the copy was read under its new name")
+		harmless("plain-7f3a91.txt")
+		do("/bin/mv", "-f", "plain-7f3a91.txt", "two/seed.seco")
+		incidents(13, "a file was moved onto the copy's old path")
+		harmless("plain-7f3a91.txt")
+		do("/bin/cat", "plain-7f3a91.txt") // no swap, so no incident
+		harmless("other-7f3a91.txt")
+		do("/usr/bin/perl", "-e", call, "488", "other-7f3a91.txt", "bitcoin-7f3a91/in/seed.seco", "2")
+		incidents(14, "a file was swapped with a decoy")
+		do("/bin/cat", "other-7f3a91.txt")
+		incidents(15, "the decoy was read under its new name")
 	})
-	run(func(incidents func(uint64, string)) { // knows only the manifest
+	run(func(incidents func(uint64, string)) { // knows only its files
 		do("/bin/mv", "four", "six")
 		incidents(1, "after a restart, a moved folder was renamed")
 		do("/bin/cat", "six/in/seed.seco")
@@ -236,6 +250,8 @@ func TestE2EDaemonMovedFolder(t *testing.T) {
 		incidents(3, "after a restart, the other was read")
 		do("/bin/cat", "note-7f3a91.txt")
 		incidents(4, "after a restart, the copy was read")
+		do("/bin/cat", "other-7f3a91.txt")
+		incidents(5, "after a restart, the swapped decoy was read")
 	})
 	var got []string
 	if _, err := deps.audit.Read(func(r audit.Record, _ []byte) error {
@@ -257,7 +273,11 @@ func TestE2EDaemonMovedFolder(t *testing.T) {
 		"read electrum: H/electrum-7f3a91/in/seed.seco", // named after its path, where electrum was planted
 		"move electrum: H/one/in/seed.seco > H/four/in/seed.seco",
 		"move electrum: H/electrum-7f3a91/in/seed.seco > H/five/in/seed.seco",
-		"replace exodus: H/two/seed.seco > H/two/seed.seco",
+		"replace exodus: H/two/seed.seco > H/two/seed.seco", // the swap
+		"replace exodus: H/two/seed.seco > H/two/seed.seco", // the move onto it
+		"replace bitcoin: H/bitcoin-7f3a91/in/seed.seco > H/bitcoin-7f3a91/in/seed.seco",
+		"read bitcoin: H/other-7f3a91.txt",
+		"read bitcoin: H/other-7f3a91.txt", // by the next daemon
 		"read exodus: H/note-7f3a91.txt",
 		"read exodus: H/note-7f3a91.txt", // by the next daemon
 		"move electrum: H/four/in/seed.seco > H/six/in/seed.seco",

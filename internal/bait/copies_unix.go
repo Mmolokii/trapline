@@ -8,8 +8,14 @@ import (
 	"golang.org/x/sys/unix"
 )
 
-// Identify fills in which file is at c.Path now. It doesn't open the file.
+var isLocal = onLocalVolume // replaced in tests
+
+// Identify fills in which file is at c.Path now. It doesn't open the file. A
+// file on another computer is never identified: that computer may not answer.
 func (c Copy) Identify() (Copy, bool) {
+	if !isLocal(c.Path) {
+		return Copy{}, false
+	}
 	var st unix.Stat_t
 	if err := unix.Lstat(c.Path, &st); err != nil || st.Mode&unix.S_IFMT != unix.S_IFREG {
 		return Copy{}, false
@@ -29,7 +35,7 @@ func (c Copy) Find(pathOf func(folder string, inode uint64) (string, error)) (Co
 	if now, ok := same(c.Path); ok {
 		return now, true
 	}
-	if pathOf == nil || c.Birth == 0 {
+	if pathOf == nil || c.Birth == 0 || !isLocal(c.Path) {
 		return Copy{}, false
 	}
 	// Its folder can be gone too; one further up is on the same volume.

@@ -63,7 +63,7 @@ func LoadManifest(path string, ownerUID int) (Manifest, error) {
 	}
 	defer func() { _ = f.Close() }()
 	var m Manifest
-	if err := decodeTrusted(f, path, &m); err != nil {
+	if err := decodeTrusted(f, path, manifestMaxSize, &m); err != nil {
 		return Manifest{}, err
 	}
 	if m.V != 1 {
@@ -73,13 +73,13 @@ func LoadManifest(path string, ownerUID int) (Manifest, error) {
 }
 
 // decodeTrusted reads the JSON in f, which is the file at path, into v.
-func decodeTrusted(f io.Reader, path string, v any) error {
-	b, err := io.ReadAll(io.LimitReader(f, manifestMaxSize+1))
+func decodeTrusted(f io.Reader, path string, limit int64, v any) error {
+	b, err := io.ReadAll(io.LimitReader(f, limit+1))
 	if err != nil {
 		return fmt.Errorf("reading %s: %w", path, err)
 	}
-	if len(b) > manifestMaxSize {
-		return fmt.Errorf("%s is larger than %d bytes", path, manifestMaxSize)
+	if int64(len(b)) > limit {
+		return fmt.Errorf("%s is larger than %d bytes", path, limit)
 	}
 	dec := json.NewDecoder(bytes.NewReader(b))
 	dec.DisallowUnknownFields()

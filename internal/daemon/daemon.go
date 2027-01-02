@@ -24,6 +24,7 @@ import (
 	"runtime/debug"
 	"slices"
 	"sync"
+	"sync/atomic"
 	"time"
 
 	"github.com/Mmolokii/trapline/internal/audit"
@@ -122,7 +123,9 @@ type Daemon struct {
 	watchMu   sync.Mutex
 	matcher   *detect.Matcher
 	prefilter *eslogger.Prefilter
-	copies    copies
+	// swapped wakes the copyKeeper when a bait may have been swapped.
+	swapped     chan struct{}
+	baitsLoaded atomic.Bool // once, at least
 
 	alerts *alerts
 
@@ -149,6 +152,7 @@ func New(o Options) *Daemon {
 		alerts:    newAlerts(),
 		matcher:   detect.New(nil),
 		prefilter: eslogger.NewPrefilter(true),
+		swapped:   make(chan struct{}, 1),
 		st:        state{started: time.Now()},
 	}
 }
@@ -160,7 +164,8 @@ func (d *Daemon) Run(ctx context.Context) error {
 	defer cancel()
 	d.loadGrant()
 	d.reload()
-	d.guard("copies", d.keepCopies)
+	stopCopies := d.startCopies()
+	defer stopCopies()
 	d.restore()
 	src, err := d.o.Source(ctx, d.prefilter.Keep, d.match)
 	if err != nil {
@@ -198,7 +203,6 @@ func (d *Daemon) Run(ctx context.Context) error {
 	pool.Wait()
 	cancel()
 	beside.Wait()
-	d.guard("copies", d.keepCopies)
 	err = src.Close()
 	d.log.Info("stopped", "incidents", d.Status().Incidents)
 	return err
@@ -245,6 +249,12 @@ func (d *Daemon) touches(e event.Event) []detect.Hit {
 	for _, h := range hits {
 		if len(h.Added) > 0 {
 			d.prefilter.Add(slices.Concat(h.Added, h.Folders)...)
+			if h.Kind == detect.KindReplace {
+				select {
+				case d.swapped <- struct{}{}:
+				default:
+				}
+			}
 		}
 	}
 	return hits
@@ -356,7 +366,6 @@ func (d *Daemon) reloadLoop(ctx context.Context) {
 		select {
 		case <-t.C:
 			d.guard("reload", d.reload)
-			d.guard("copies", d.keepCopies)
 			d.guard("grant", d.noteGrant)
 		case <-ctx.Done():
 			return
@@ -380,6 +389,7 @@ func (d *Daemon) reload() {
 		return
 	}
 	d.watch(baits)
+	d.baitsLoaded.Store(true)
 	d.count(func(s *state) { s.baits = len(baits) })
 	d.log.Info("watching baits", "files", len(baits))
 }

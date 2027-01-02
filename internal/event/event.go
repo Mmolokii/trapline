@@ -40,7 +40,7 @@ type Event struct {
 	// exchange (see Op.HasDest). Empty for other operations.
 	DestPath string `json:"dest_path,omitempty"`
 	// DestDev and DestInode identify the file that was at DestPath when a
-	// rename landed on it. Zero if there was none.
+	// rename landed on it. Zero if there was none, and for other operations.
 	DestDev   uint64 `json:"dest_dev,omitempty"`
 	DestInode uint64 `json:"dest_inode,omitempty"`
 	// Process is the process that performed the operation.

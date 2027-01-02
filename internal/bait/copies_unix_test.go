@@ -109,3 +109,19 @@ func TestFindACopy(t *testing.T) {
 		t.Errorf("another file passed for the copy: %+v", got)
 	}
 }
+
+func TestFilesOnOtherComputersArentLookedAt(t *testing.T) {
+	defer func() { isLocal = onLocalVolume }()
+	isLocal = func(string) bool { return false }
+	path := filepath.Join(t.TempDir(), "copy")
+	if err := os.WriteFile(path, nil, 0o600); err != nil {
+		t.Fatal(err)
+	}
+	c := Copy{Path: path, Inode: 1, Birth: 1}
+	if _, ok := c.Identify(); ok {
+		t.Error("identified")
+	}
+	if _, ok := c.Find(func(string, uint64) (string, error) { t.Error("searched"); return path, nil }); ok {
+		t.Error("found")
+	}
+}

@@ -4,6 +4,7 @@ package daemon
 
 import (
 	"errors"
+	"fmt"
 	"os"
 	"path/filepath"
 	"sync"
@@ -111,7 +112,7 @@ func TestCopiesAreRestored(t *testing.T) {
 			t.Fatal("the copies were lost while the manifest couldn't be read")
 		}
 		r.baits.set(nil, baitAt(seed))
-		time.Sleep(reloadEvery)
+		time.Sleep(2 * reloadEvery)
 		synctest.Wait()
 		p := thief(5)
 		r.os.add(p)
@@ -129,10 +130,146 @@ func TestCopiesAreRestored(t *testing.T) {
 	})
 }
 
-func TestUnreadableCopiesDontStopTheWatch(t *testing.T) {
-	r := start(t, func(o *Options) { o.Copies = &fakeCopies{loadErr: errors.New("bad")} })
-	p := thief(5)
-	r.os.add(p)
-	r.emit(opens(p, seed))
-	within(t, "the incident", func() bool { return r.Status().Incidents == 1 })
+// A volume that doesn't answer must not keep Trapline from watching, from
+// noticing new decoys, or from stopping.
+func TestAHangingVolumeStopsNothing(t *testing.T) {
+	for _, late := range []bool{false, true} { // the manifest can be read at the start, or only later
+		t.Run(fmt.Sprintf("late=%v", late), func(t *testing.T) {
+			t.Parallel()
+			asked, answer := make(chan struct{}), make(chan struct{})
+			gone := bait.Copy{Path: filepath.Join(t.TempDir(), "gone"), Origin: seed, Inode: 1, Birth: 1}
+			begin := time.Now()
+			r := start(t, func(o *Options) {
+				o.Copies = &fakeCopies{copies: []bait.Copy{gone}}
+				o.PathOf = func(string, uint64) (string, error) {
+					close(asked)
+					<-answer
+					return "", errors.New("deleted")
+				}
+				if late {
+					o.Baits.(*fakeBaits).set(errors.New("unreadable"))
+				}
+			})
+			if d := time.Since(begin); d > 3*restoreWait {
+				t.Errorf("late %v: watching began after %v", late, d)
+			}
+			const other = "/Users/user/other"
+			r.baits.set(nil, baitAt(seed), baitAt(other))
+			<-asked
+			within(t, "the new decoy", func() bool { return r.Status().Baits == 2 })
+			p := thief(5)
+			r.os.add(p)
+			r.emit(opens(p, other))
+			within(t, "the incident", func() bool { return r.Status().Incidents == 1 })
+			begin = time.Now()
+			_ = r.stop()
+			if d := time.Since(begin); d > 2*saveWait {
+				t.Errorf("late %v: stopping took %v", late, d)
+			}
+			close(answer)
+		})
+	}
+}
+
+func TestAListThatCantBeRead(t *testing.T) {
+	synctest.Test(t, func(t *testing.T) {
+		path := filepath.Join(t.TempDir(), "copy")
+		if err := os.WriteFile(path, nil, 0o600); err != nil {
+			t.Fatal(err)
+		}
+		store := &fakeCopies{loadErr: errors.New("bad")}
+		r := start(t, func(o *Options) { o.Copies = store })
+		synctest.Wait()
+		p := thief(5)
+		r.os.add(p)
+		r.emit(event.Event{Time: time.Now(), Op: event.OpClone, File: event.File{Path: seed}, DestPath: event.CanonicalPath(path), Process: p})
+		synctest.Wait()
+		if r.Status().Incidents != 1 {
+			t.Error("not watching")
+		}
+		time.Sleep((loadTries - 2) * reloadEvery)
+		synctest.Wait()
+		if n, _ := store.state(); n != 0 {
+			t.Error("replaced a list that may be readable the next time")
+		}
+		time.Sleep(2 * reloadEvery)
+		synctest.Wait()
+		if n, c := store.state(); n != 1 || len(c) != 1 {
+			t.Errorf("saved %d times: %+v", n, c)
+		}
+		_ = r.stop()
+	})
+}
+
+// After a swap the decoy has the other file's name, and that is found out
+// without anyone reading it. After an overwrite there is nothing to find.
+func TestSwapsAreConfirmed(t *testing.T) {
+	for _, swap := range []bool{true, false} {
+		synctest.Test(t, func(t *testing.T) {
+			path := filepath.Join(t.TempDir(), "in", "note")
+			if err := os.Mkdir(filepath.Dir(path), 0o700); err != nil {
+				t.Fatal(err)
+			}
+			if err := os.WriteFile(path, nil, 0o600); err != nil {
+				t.Fatal(err)
+			}
+			path = event.CanonicalPath(path)
+			c, _ := bait.Copy{Path: path}.Identify()
+			if !swap {
+				c.Inode++
+			}
+			store := &fakeCopies{}
+			r := start(t, func(o *Options) { o.Copies = store })
+			synctest.Wait()
+			p := thief(5)
+			r.os.add(p)
+			r.emit(event.Event{Time: time.Now(), Op: event.OpRename, File: event.File{Path: path}, DestPath: seed, DestDev: c.Dev, DestInode: c.Inode, Process: p})
+			synctest.Wait() // no time passes
+			p.PIDVersion++
+			r.emit(event.Event{Time: time.Now(), Op: event.OpRename, File: event.File{Path: filepath.Dir(path)}, DestPath: "/private/tmp/stage", Process: p})
+			synctest.Wait()
+			want := uint64(1)
+			if swap {
+				want = 2
+			}
+			if n, saved := store.state(); r.Status().Incidents != want || (n == 1) != swap || (len(saved) == 1) != swap {
+				t.Errorf("swap %v: %d incidents, saved %d times: %+v", swap, r.Status().Incidents, n, saved)
+			}
+			_ = r.stop()
+		})
+	}
+}
+
+// A copy that can't be found right now stays on the list.
+func TestACopyOnAnAbsentVolumeIsKept(t *testing.T) {
+	synctest.Test(t, func(t *testing.T) {
+		path := filepath.Join(t.TempDir(), "copy")
+		if err := os.WriteFile(path, nil, 0o600); err != nil {
+			t.Fatal(err)
+		}
+		store := &fakeCopies{}
+		r := start(t, func(o *Options) { o.Copies = store })
+		synctest.Wait()
+		p := thief(5)
+		r.os.add(p)
+		clone := func(to string) {
+			r.emit(event.Event{Time: time.Now(), Op: event.OpClone, File: event.File{Path: seed}, DestPath: to, Process: p})
+			synctest.Wait()
+			time.Sleep(reloadEvery)
+			synctest.Wait()
+		}
+		clone(event.CanonicalPath(path))
+		if err := os.Remove(path); err != nil {
+			t.Fatal(err)
+		}
+		other := path + "2"
+		if err := os.WriteFile(other, nil, 0o600); err != nil {
+			t.Fatal(err)
+		}
+		clone(event.CanonicalPath(other))
+		if _, c := store.state(); len(c) != 2 {
+			t.Errorf("%+v", c)
+		}
+		_ = r.stop()
+	})
 }

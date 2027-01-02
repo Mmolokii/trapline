@@ -2,9 +2,10 @@ package daemon
 
 import (
 	"slices"
+	"time"
 
 	"github.com/Mmolokii/trapline/internal/bait"
-	"github.com/Mmolokii/trapline/internal/event"
+	"github.com/Mmolokii/trapline/internal/detect"
 )
 
 // CopyStore keeps the copies of baits across restarts.
@@ -25,68 +26,163 @@ func (f CopyFile) Load() ([]bait.Copy, error) { return bait.LoadCopies(f.Path, f
 // Save implements CopyStore.
 func (f CopyFile) Save(copies []bait.Copy) error { return bait.SaveCopies(f.Path, copies) }
 
-// copies is what the daemon remembers about its CopyStore. Only the reload
-// loop uses it, and Run before and after that loop.
-type copies struct {
+const (
+	// A volume may not answer, so these are never waited for without a limit:
+	// the first look for the copies, and the last save.
+	restoreWait = time.Second
+	saveWait    = 2 * time.Second
+	// loadTries is how often a list that can't be read is tried, before it
+	// is replaced by a new one.
+	loadTries = 5
+)
+
+// copyKeeper looks after the copies in a goroutine of its own. It asks the
+// file system about paths that others choose, which can take for ever, so
+// nothing else may depend on it, and it holds no lock meanwhile.
+type copyKeeper struct {
+	d        *Daemon
 	restored bool
+	tries    int
 	seen     uint64 // the matcher's count of changes when they were last saved
 	saved    []bait.Copy
 }
 
-// keepCopies watches the copies that an earlier daemon knew, once the baits
-// are known, and from then on saves the ones watched now if they changed.
-func (d *Daemon) keepCopies() {
+// startCopies watches the copies that an earlier daemon knew, and saves the
+// ones watched from now on. The function it returns saves them a last time.
+func (d *Daemon) startCopies() (stop func()) {
 	if d.o.Copies == nil {
-		return
+		return func() {}
 	}
-	if !d.copies.restored {
-		d.mu.Lock()
-		ready := d.st.baitsErr == nil
-		d.mu.Unlock()
-		if !ready {
-			return // saving now would lose them
+	k := &copyKeeper{d: d}
+	first, quit, done := make(chan struct{}), make(chan struct{}), make(chan struct{})
+	go func() {
+		defer close(done)
+		t := time.NewTicker(reloadEvery)
+		defer t.Stop()
+		d.guard("copies", k.pass)
+		close(first)
+		for {
+			select {
+			case <-t.C:
+			case <-d.swapped:
+			case <-quit:
+				d.guard("copies", k.pass)
+				return
+			}
+			d.guard("copies", k.pass)
 		}
-		d.restoreCopies()
-		d.copies.restored = true
+	}()
+	d.waitFor(first, restoreWait)
+	return func() {
+		close(quit)
+		d.waitFor(done, saveWait)
 	}
-	watched, n := d.matcher.Copies()
-	if n == d.copies.seen {
-		return
-	}
-	var now []bait.Copy
-	for _, b := range watched {
-		if c, ok := (bait.Copy{Path: b.Path, Origin: b.Origin}).Identify(); ok {
-			c.Dev = 0 // not saved
-			now = append(now, c)
-		}
-	}
-	if !slices.Equal(now, d.copies.saved) {
-		if err := d.o.Copies.Save(now); err != nil {
-			d.log.Error("couldn't save which copies of baits are watched", "err", err)
-			return // tried again
-		}
-		d.copies.saved = now
-	}
-	d.copies.seen = n
 }
 
-func (d *Daemon) restoreCopies() {
+func (d *Daemon) waitFor(c <-chan struct{}, limit time.Duration) {
+	select {
+	case <-c:
+	case <-time.After(limit):
+		d.log.Warn("looking for copies of baits takes too long; not waiting for it")
+	}
+}
+
+func (k *copyKeeper) pass() {
+	if !k.restored {
+		if !k.d.baitsLoaded.Load() {
+			return // saving now would lose them
+		}
+		if !k.restore() {
+			return
+		}
+		k.restored = true
+	}
+	k.save()
+}
+
+func (k *copyKeeper) restore() bool {
+	d := k.d
 	saved, err := d.o.Copies.Load()
 	if err != nil {
-		d.log.Error("couldn't read which copies of baits were watched", "err", err)
-		return
+		k.tries++
+		if k.tries == 1 || k.tries == loadTries {
+			d.log.Error("couldn't read which copies of baits were watched", "tries", k.tries, "err", err)
+		}
+		return k.tries >= loadTries
 	}
-	d.copies.saved = saved
-	d.watchMu.Lock()
-	defer d.watchMu.Unlock()
+	k.saved = saved
 	n := 0
 	for _, c := range saved {
-		if now, ok := c.Find(d.o.PathOf); ok && d.matcher.Restore(c.Origin, event.File{Path: now.Path, Dev: now.Dev, Inode: now.Inode}) {
+		now, ok := c.Find(d.o.PathOf)
+		if !ok {
+			continue
+		}
+		if d.addNeedles(func() []string { return d.matcher.Restore(now.Origin, now.Path) }) {
 			n++
 		}
 	}
 	if n > 0 {
-		d.prefilter.Set(d.matcher.Needles())
 		d.log.Info("watching copies of baits from before the restart", "files", n)
 	}
+	return true
+}
+
+// addNeedles adds what change returns to the prefilter, in step with the
+// matcher. It reports whether there was anything.
+func (d *Daemon) addNeedles(change func() []string) bool {
+	d.watchMu.Lock()
+	defer d.watchMu.Unlock()
+	needles := change()
+	if len(needles) > 0 {
+		d.prefilter.Add(needles...)
+	}
+	return len(needles) > 0
+}
+
+func (k *copyKeeper) save() {
+	d := k.d
+	watched, n := d.matcher.Copies()
+	if n == k.seen {
+		return
+	}
+	before := make(map[string]bait.Copy, len(k.saved))
+	for _, c := range k.saved {
+		before[c.Path] = c
+	}
+	var now []bait.Copy
+	for _, b := range watched {
+		c, ok := k.identify(b)
+		if !ok && b.Inode == 0 {
+			// Nobody was seen deleting it: its volume may be away.
+			c, ok = before[b.Path]
+		}
+		if ok && (len(now) == 0 || now[len(now)-1].Path != c.Path) {
+			now = append(now, c)
+		}
+	}
+	if !slices.Equal(now, k.saved) {
+		if err := d.o.Copies.Save(now); err != nil {
+			d.log.Error("couldn't save which copies of baits are watched", "err", err)
+			return // tried again
+		}
+		k.saved = now
+	}
+	k.seen = n
+}
+
+// identify finds out which file b is. One that may have been swapped with a
+// bait is confirmed, or isn't a copy.
+func (k *copyKeeper) identify(b detect.Bait) (bait.Copy, bool) {
+	c, ok := bait.Copy{Path: b.Path, Origin: b.Origin}.Identify()
+	if !ok {
+		return bait.Copy{}, false
+	}
+	if b.Inode != 0 {
+		if c.Dev != b.Dev || c.Inode != b.Inode {
+			return bait.Copy{}, false
+		}
+		k.d.addNeedles(func() []string { return k.d.matcher.Confirm(b) })
+	}
+	c.Dev = 0 // not saved
+	return c, true
 }
