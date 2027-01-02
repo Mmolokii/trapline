@@ -25,7 +25,7 @@ type repo struct {
 func newRepo(t *testing.T, step string) *repo {
 	t.Helper()
 	r := &repo{t: t, dir: t.TempDir(), bin: t.TempDir()}
-	for _, name := range []string{"ci-local.sh", "ci-record.sh", "open-pr.sh", "pr-hook.sh"} {
+	for _, name := range []string{"ci-local.sh", "ci-record.sh", "open-pr.sh", "pr-hook.sh", "unattended.sh"} {
 		b, err := os.ReadFile(name)
 		if err != nil {
 			t.Fatal(err)

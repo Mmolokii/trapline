@@ -34,6 +34,7 @@ Categories and their decoys live in `internal/bait/catalog.go`; the category nam
 
 - **A `Generator`** (`internal/bait`). It returns files (relative path, content, mode, back-dated `ModTime` from `bait.Backdate`) from the random source it's given, and never touches the filesystem. Add a test that parses the output as its real format: SQLite, PEM, INI, JSON.
 - **To meet the anti-fingerprinting contract.** `TestEveryGeneratorMeetsTheContract` runs every generator in the catalog as 50 pairs of independent installs. It fails if two installs share a file's content or timestamp, if any path or content contains "trapline", or if any timestamp is recent, whole-second or shared within an install. It also checks that paths are relative and modes are safe.
+- **Its file names in `TestDecoyFileNames`** (`internal/bait/names_test.go`), which lists every file each decoy plants.
 - **For an imitated app, its `App` metadata:** the `.app` names, plus bundle IDs taken from a source you can cite (the catalog cites Homebrew casks). Leave a bundle ID out rather than guess it. Installed-app detection uses this, so the decoy is planted only when the app isn't installed.
 - **Roots that pass the [safety rules](docs/adr/0007-bait-safety-rules.md)**, and a default severity. Use `alert` where legitimate tools commonly read the location.
 
