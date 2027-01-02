@@ -5,7 +5,7 @@
 [![CI](https://github.com/Mmolokii/trapline/actions/workflows/ci.yml/badge.svg)](https://github.com/Mmolokii/trapline/actions/workflows/ci.yml)
 [![Security](https://github.com/Mmolokii/trapline/actions/workflows/security.yml/badge.svg)](https://github.com/Mmolokii/trapline/actions/workflows/security.yml)
 
-> **Status: pre-alpha.** The foundations are in place; detection and response are being built milestone by milestone. Nothing here protects your Mac yet. See [PROGRESS.md](PROGRESS.md).
+> **Status: pre-alpha.** Built from source, Trapline plants decoys, notices what touches them, freezes processes and shows notifications. There is no signed release, you can't yet resume, kill or allow a program from Trapline, and it hasn't been through a week of daily use. Don't rely on it to protect your Mac. See [PROGRESS.md](PROGRESS.md).
 
 ## The problem
 
@@ -22,10 +22,10 @@ When a process does:
 1. **Detect.** Apple's Endpoint Security subsystem reports the file operation, with the process's identity.
 2. **Identify.** Trapline records the PID, executable, code signature, team ID, parent and process ancestry, and exactly what was done to which decoy.
 3. **Freeze.** The process is suspended. It's alive, so you can inspect it, but it can't read anything else or send anything. It has usually read the decoy by then. On a quiet Mac, half of 1,000 test processes were frozen within 200 ms of opening the file and all within 260 ms; a busy Mac is often faster but can take seconds or miss one: [measured freeze latency](docs/performance.md#freeze-latency-m4-29).
-4. **Tell you.** A desktop alert with the full forensic record and three choices: resume, kill, or always allow.
+4. **Tell you.** A notification says which program touched which decoy and what Trapline did. The full record is in the log. Choosing resume, kill or always allow in the alert is planned ([#41](https://github.com/Mmolokii/trapline/issues/41)); until then, [troubleshooting](docs/troubleshooting.md#a-program-i-trust-was-frozen) says what to do with a frozen program.
 5. **Log.** Every detection and action goes to an append-only audit log you can query with `jq`.
 
-For the first 7 days Trapline runs in **learning mode**: it alerts on every touch so you can allow the legitimate tools on your machine, but only freezes code that is unsigned or not notarized. After that it enforces in full.
+Trapline starts in **learning mode**: it alerts on every touch, but only freezes code that is unsigned or not notarized. `sudo trapline learning report` shows which programs it would freeze in **enforcing mode**, which freezes anything that isn't allowed, except for the decoys that only alert. Trapline doesn't switch by itself: you set [`mode: enforcing`](docs/configuration.md#keys) when you're ready.
 
 ```
   stealer ──open()──▶ decoy wallet
@@ -34,7 +34,7 @@ For the first 7 days Trapline runs in **learning mode**: it alerts on every touc
   trapline daemon (root): match → identify → policy → freeze → audit log
                          │
                          ▼
-  alert: "osascript (child of 'Free VPN.app') opened your Exodus wallet. Frozen."  [Kill] [Resume] [Allow]
+  alert: "osascript (child of 'Free VPN.app') opened your Exodus wallet. Frozen."
 ```
 
 ## What Trapline is not
