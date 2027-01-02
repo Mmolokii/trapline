@@ -87,6 +87,50 @@ func daemonRig(t *testing.T) (daemonDeps, chan func(event.Event) bool) {
 	}, handles
 }
 
+// A decoy's folder was moved while the daemon wasn't running (#178).
+func TestDaemonFindsAMovedDecoy(t *testing.T) {
+	deps, handles := daemonRig(t)
+	home, err := filepath.EvalSymlinks(t.TempDir())
+	if err != nil {
+		t.Fatal(err)
+	}
+	entries, err := bait.Writer{Home: home, UID: os.Getuid(), GID: os.Getgid()}.Write(bait.Item{
+		Category: "wallet", Decoy: "exodus", Severity: bait.SeverityFreeze, Root: "w", DirMode: 0o700,
+		Files: []bait.File{{Path: "seed.seco", Mode: 0o600, Content: []byte("fake"), ModTime: time.Now().Add(-time.Hour)}},
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	m := bait.Manifest{V: 1, Home: home, UID: os.Getuid(), Baits: []bait.Planted{{Decoy: "exodus", Category: "wallet", Severity: bait.SeverityFreeze, Entries: entries}}}
+	if err := m.Save(deps.manifestPath); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.Rename(filepath.Join(home, "w"), filepath.Join(home, "moved")); err != nil {
+		t.Fatal(err)
+	}
+	ctx, cancel := context.WithCancel(t.Context())
+	done := make(chan error, 1)
+	go func() { done <- runDaemon(ctx, io.Discard, deps) }()
+	handle := <-handles
+	handle(event.Event{
+		Time: time.Now(), Op: event.OpOpen, File: event.File{Path: filepath.Join(home, "moved", "seed.seco")},
+		Process: event.Process{PID: 4242, PIDVersion: 3, SigningID: "a.out", SignatureValid: true, CDHash: "2222222222222222222222222222222222222222"},
+	})
+	cancel() // what was found is still recorded
+	if err := <-done; err != nil {
+		t.Fatal(err)
+	}
+	found := 0
+	if _, err := deps.audit.Read(func(r audit.Record, _ []byte) error {
+		if r.Kind != audit.KindAction {
+			found++
+		}
+		return nil
+	}); err != nil || found != 1 {
+		t.Errorf("%d detections, %v; want 1", found, err)
+	}
+}
+
 func TestDaemonFreezesRecordsAndAnswers(t *testing.T) {
 	deps, handles := daemonRig(t)
 	m := bait.Manifest{V: 1, Home: "/Users/user", UID: os.Getuid(), Baits: []bait.Planted{{

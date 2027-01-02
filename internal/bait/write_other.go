@@ -29,3 +29,6 @@ func (w Writer) Check(entries []Entry) []CheckResult {
 	}
 	return out
 }
+
+// Locate finds nothing here; Trapline only plants on macOS.
+func (w Writer) Locate([]CheckResult, func(folder string, inode uint64) (string, error)) {}

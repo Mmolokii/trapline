@@ -10,9 +10,12 @@ package cli
 
 import (
 	"context"
+	"fmt"
 	"os"
 	"os/exec"
 	"path/filepath"
+	"slices"
+	"strings"
 	"testing"
 	"time"
 
@@ -116,5 +119,144 @@ func await(t *testing.T, what string, ok func() bool) {
 		if time.Now().After(end) {
 			t.Fatalf("not within 20 s: %s", what)
 		}
+	}
+}
+
+// TestE2EDaemonMovedFolder is #178 live: one event about a folder is a touch
+// of the decoys in it, and a moved decoy is found again after a restart.
+func TestE2EDaemonMovedFolder(t *testing.T) {
+	if os.Geteuid() != 0 {
+		t.Fatal("needs root: use `make e2e-daemon`")
+	}
+	home, err := os.MkdirTemp("/private/tmp", "e2e")
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() { _ = os.RemoveAll(home) })
+	deps := liveDaemonDeps()
+	deps.manifestPath = filepath.Join(home, "manifest.json")
+	deps.audit.Path = filepath.Join(home, "log", "audit.jsonl")
+	deps.socket = ipc.Socket{Path: filepath.Join(home, "s"), Owner: 0}
+	deps.loadConfig = func() (config.Config, config.Source, error) {
+		c := config.Default()
+		c.Mode = config.ModeLearning // freezes only unsigned programs, and these are Apple's
+		return c, config.SourceDefaults, nil
+	}
+	w := bait.Writer{Home: home, UID: os.Getuid(), GID: os.Getgid()}
+	m := bait.Manifest{V: 1, Home: home}
+	plant := func(decoy string) {
+		entries, err := w.Write(bait.Item{
+			Category: "wallet", Decoy: decoy, Severity: bait.SeverityFreeze, Root: decoy + "-7f3a91", DirMode: 0o700,
+			Files: []bait.File{{Path: "in/seed.seco", Mode: 0o600, Content: []byte("not a secret\n"), ModTime: time.Now().Add(-time.Hour)}},
+		})
+		if err != nil {
+			t.Fatal(err)
+		}
+		m.Baits = append(m.Baits, bait.Planted{Decoy: decoy, Category: "wallet", Severity: bait.SeverityFreeze, Entries: entries})
+	}
+	plant("exodus")
+	plant("electrum")
+	if err := m.Save(deps.manifestPath); err != nil {
+		t.Fatal(err)
+	}
+
+	run := func(steps func(incidents func(n uint64, what string))) {
+		ctx, cancel := context.WithCancel(t.Context())
+		done := make(chan error, 1)
+		go func() { done <- runDaemon(ctx, os.Stderr, deps) }()
+		defer func() {
+			cancel()
+			if err := <-done; err != nil {
+				t.Errorf("shutdown: %v", err)
+			}
+		}()
+		var c *ipc.Client
+		await(t, "the socket", func() bool { c, err = deps.socket.Dial(ctx); return err == nil })
+		defer func() { _ = c.Close() }()
+		status := func() (st daemon.Status) {
+			if err := c.Call(ctx, daemon.MethodStatus, nil, &st); err != nil {
+				t.Fatal(err)
+			}
+			return st
+		}
+		await(t, "protection", func() bool { return status().Protected })
+		steps(func(n uint64, what string) {
+			t.Helper()
+			await(t, what, func() bool { return status().Incidents >= n })
+			if got := status().Incidents; got != n {
+				t.Errorf("%s: %d incidents, want %d", what, got, n)
+			}
+		})
+	}
+	do := func(name string, args ...string) {
+		t.Helper()
+		cmd := exec.CommandContext(t.Context(), name, args...)
+		cmd.Dir = home
+		if out, err := cmd.CombinedOutput(); err != nil {
+			t.Fatalf("%s %v: %v: %s", name, args, err, out)
+		}
+	}
+	const call = `($n, $a, $b, $f) = @ARGV; exit(syscall($n + 0, -2, $a, -2, $b, $f + 0) != 0)` // -2 is AT_FDCWD
+	run(func(incidents func(uint64, string)) {
+		do("/bin/mv", "exodus-7f3a91", "one")
+		incidents(1, "a folder was renamed")
+		do("/bin/cat", "one/in/seed.seco")
+		incidents(2, "its decoy was read")
+		// clonefileat(2) and renameatx_np(2) with RENAME_SWAP.
+		do("/usr/bin/perl", "-e", call, "462", "one/in", "two", "0")
+		incidents(3, "a folder was cloned")
+		do("/bin/cat", "two/seed.seco")
+		incidents(4, "the copy was read")
+		do("/usr/bin/perl", "-e", call, "488", "one", "electrum-7f3a91", "2")
+		incidents(6, "two folders were swapped")
+		do("/bin/cat", "one/in/seed.seco")
+		incidents(7, "one of them was read")
+		do("/bin/cat", "electrum-7f3a91/in/seed.seco")
+		incidents(8, "the other was read")
+		do("/bin/mv", "one", "four")
+		incidents(9, "one of them was moved")
+		do("/bin/mv", "electrum-7f3a91", "five")
+		incidents(10, "the other was moved")
+	})
+	run(func(incidents func(uint64, string)) { // knows only the manifest
+		do("/bin/mv", "four", "six")
+		incidents(1, "after a restart, a moved folder was renamed")
+		do("/bin/cat", "six/in/seed.seco")
+		incidents(2, "after a restart, a moved decoy was read")
+		do("/bin/cat", "five/in/seed.seco")
+		incidents(3, "after a restart, the other was read")
+	})
+	var got []string
+	if _, err := deps.audit.Read(func(r audit.Record, _ []byte) error {
+		if d := r.Detection; d != nil {
+			got = append(got, strings.TrimSuffix(fmt.Sprintf("%s %s: %s > %s", d.Kind, r.Decoy, r.Bait, d.DestPath), " > "))
+		}
+		return nil
+	}); err != nil {
+		t.Fatal(err)
+	}
+	want := []string{
+		"move exodus: H/exodus-7f3a91/in/seed.seco > H/one/in/seed.seco",
+		"read exodus: H/one/in/seed.seco",
+		"copy exodus: H/one/in/seed.seco > H/two/seed.seco",
+		"read exodus: H/two/seed.seco",
+		"move exodus: H/one/in/seed.seco > H/electrum-7f3a91/in/seed.seco",
+		"replace electrum: H/electrum-7f3a91/in/seed.seco > H/one/in/seed.seco",
+		"read electrum: H/one/in/seed.seco",             // two events for the swap would make this exodus
+		"read electrum: H/electrum-7f3a91/in/seed.seco", // named after its path, where electrum was planted
+		"move electrum: H/one/in/seed.seco > H/four/in/seed.seco",
+		"move electrum: H/electrum-7f3a91/in/seed.seco > H/five/in/seed.seco",
+		"move electrum: H/four/in/seed.seco > H/six/in/seed.seco",
+		"read electrum: H/six/in/seed.seco",
+		"read exodus: H/five/in/seed.seco",
+	}
+	for i := range got {
+		got[i] = strings.ReplaceAll(got[i], home, "H")
+	}
+	t.Logf("recorded:\n%s", strings.Join(got, "\n"))
+	slices.Sort(got) // the two halves of the swap can be recorded in either order
+	slices.Sort(want)
+	if !slices.Equal(got, want) {
+		t.Errorf("want, sorted:\n%s", strings.Join(want, "\n"))
 	}
 }

@@ -22,6 +22,7 @@ import (
 	"log/slog"
 	"net"
 	"runtime/debug"
+	"slices"
 	"sync"
 	"time"
 
@@ -236,7 +237,7 @@ func (d *Daemon) touches(e event.Event) []detect.Hit {
 	hits := d.matcher.Match(e)
 	for _, h := range hits {
 		if len(h.Added) > 0 {
-			d.prefilter.Add(h.Added...)
+			d.prefilter.Add(slices.Concat(h.Added, h.Folders)...)
 		}
 	}
 	return hits

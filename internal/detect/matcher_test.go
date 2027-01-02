@@ -198,7 +198,7 @@ func TestDerivativeCapBoundsMemory(t *testing.T) {
 
 func TestNeedlesAndPathsAreCanonical(t *testing.T) {
 	m := New([]Bait{{Path: "/tmp/x/../bait", Dev: 1, Inode: 5}})
-	if got := m.Needles(); !slices.Equal(got, []string{"/private/tmp/bait"}) {
+	if got := m.Needles(); !slices.Equal(got, []string{"/private/tmp", "/private/tmp/bait"}) {
 		t.Errorf("needles %v", got)
 	}
 	if hits := m.Match(ev(event.OpOpen, "/private/tmp/bait")); len(hits) != 1 {
