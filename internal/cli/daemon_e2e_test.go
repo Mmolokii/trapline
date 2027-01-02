@@ -9,13 +9,16 @@
 package cli
 
 import (
+	"bytes"
 	"context"
+	"encoding/json"
 	"fmt"
 	"os"
 	"os/exec"
 	"path/filepath"
 	"slices"
 	"strings"
+	"sync"
 	"testing"
 	"time"
 
@@ -26,6 +29,8 @@ import (
 	"github.com/Mmolokii/trapline/internal/event"
 	"github.com/Mmolokii/trapline/internal/ipc"
 	"github.com/Mmolokii/trapline/internal/respond"
+	"github.com/Mmolokii/trapline/internal/source"
+	"github.com/Mmolokii/trapline/internal/source/eslogger"
 )
 
 func TestE2EDaemon(t *testing.T) {
@@ -114,6 +119,45 @@ func TestE2EDaemon(t *testing.T) {
 	t.Logf("%s by %s: %s with %s, %.1f ms after the open", recs[0].Detection.Kind, recs[0].Process.SigningID, recs[1].Action.Type, recs[1].Action.Method, recs[1].Action.LatencyMS)
 }
 
+// tracing prints what eslogger said about files in the folder called dir, and
+// whether the prefilter kept it, if the test fails.
+func tracing(t *testing.T, dir string, start startSource) startSource {
+	var mu sync.Mutex
+	var seen []string
+	t.Cleanup(func() {
+		mu.Lock()
+		defer mu.Unlock()
+		if t.Failed() {
+			t.Logf("events:\n%s", strings.Join(seen, "\n"))
+		}
+	})
+	return func(ctx context.Context, cfg eslogger.Config) (source.Source, error) {
+		keep := cfg.Keep
+		cfg.Keep = func(line []byte) bool {
+			kept := keep(line)
+			if bytes.Contains(line, []byte(dir)) {
+				var m struct {
+					Event map[string]any `json:"event"`
+				}
+				_ = json.Unmarshal(line, &m)
+				delete(m.Event, "exec") // long, and not about a file's name
+				if len(m.Event) > 0 {
+					e, _ := json.Marshal(m.Event)
+					mu.Lock()
+					if len(seen) < 500 {
+						seen = append(seen, fmt.Sprintf("kept=%v %s", kept, e))
+					}
+					mu.Unlock()
+				}
+			}
+			return kept
+		}
+		return start(ctx, cfg)
+	}
+}
+
+type startSource = func(ctx context.Context, cfg eslogger.Config) (source.Source, error)
+
 func await(t *testing.T, what string, ok func() bool) {
 	t.Helper()
 	for end := time.Now().Add(20 * time.Second); !ok(); time.Sleep(20 * time.Millisecond) {
@@ -144,6 +188,7 @@ func TestE2EDaemonMovedFolder(t *testing.T) {
 		c.Mode = config.ModeLearning // freezes only unsigned programs, and these are Apple's
 		return c, config.SourceDefaults, nil
 	}
+	deps.start = tracing(t, filepath.Base(home), deps.start)
 	w := bait.Writer{Home: home, UID: os.Getuid(), GID: os.Getgid()}
 	m := bait.Manifest{V: 1, Home: home}
 	plant := func(decoy string) {

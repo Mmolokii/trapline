@@ -255,7 +255,11 @@ func (m *Matcher) Restore(origin, path string) []string {
 	if !ok || b.Origin != "" {
 		return nil
 	}
-	added, _ := m.track(b, event.CanonicalPath(path))
+	path = event.CanonicalPath(path)
+	if _, known := m.byPath[path]; known {
+		return nil // found by its inode, which says which bait it really is
+	}
+	added, _ := m.track(b, path)
 	for _, p := range added {
 		added = append(added, folders(p)...)
 	}

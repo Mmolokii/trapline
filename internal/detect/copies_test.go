@@ -236,3 +236,18 @@ func TestASwapAtTheLimit(t *testing.T) {
 		wantHits(t, "read", m.Match(ev(event.OpOpen, note, inode(1, 300))), KindRead)
 	}
 }
+
+// Where a moved decoy is was found out by its inode, which the saved list
+// doesn't overrule: it has the decoy that was planted at the path before.
+func TestRestoreKeepsWhatIsKnown(t *testing.T) {
+	baits := testBaits()
+	baits[0].Gone, baits[0].Now = true, "/Users/u/five/seed.seco"
+	m := New(baits)
+	if got := m.Restore(login, "/Users/u/five/seed.seco"); got != nil {
+		t.Errorf("needles %v", got)
+	}
+	h := m.Match(ev(event.OpOpen, "/Users/u/five/seed.seco"))
+	if len(h) != 1 || h[0].Bait.Decoy != "exodus" || h[0].Bait.Origin != seed {
+		t.Errorf("%+v", h)
+	}
+}
