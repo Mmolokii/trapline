@@ -81,10 +81,39 @@ func TestSwappingTwoFolders(t *testing.T) {
 	wantHits(t, "swap", m.Match(ev(event.OpRename, exodus, dest(vivaldi))), KindMove, KindReplace)
 	wantHits(t, "first", m.Match(ev(event.OpOpen, vivaldi+"/exodus.wallet/seed.seco")), KindRead)
 	wantHits(t, "second", m.Match(ev(event.OpOpen, exodus+"/Default/Login Data")), KindRead)
+	wantHits(t, "only what is in it now moves", m.Match(ev(event.OpRename, vivaldi, dest("/private/tmp/stage/x"))), KindMove)
 	// Only the case of the name changes: nothing is swapped.
 	m = New(folderBaits())
 	wantHits(t, "case", m.Match(ev(event.OpRename, exodus, dest("/Users/u/Library/Application Support/EXODUS"))), KindMove)
 	wantHits(t, "after it", m.Match(ev(event.OpRename, exodus, dest("/private/tmp/stage/x"))), KindMove)
+}
+
+// Both folders hold a file of the same name.
+func TestSwappingTwoFoldersAlike(t *testing.T) {
+	const a, b = "/Users/u/a", "/Users/u/b"
+	baits := []Bait{{Path: a + "/in/seed", Decoy: "a"}, {Path: b + "/in/seed", Decoy: "b"}}
+	c, d := "/Users/u/c", "/Users/u/d"
+	for name, pair := range map[string][2]string{"planted": {a, b}, "copies": {c, d}, "a copy and a planted one": {d, a}, "the other way round": {a, d}} {
+		m := New(baits)
+		m.Match(ev(event.OpClone, a, dest(c)))
+		m.Match(ev(event.OpClone, b, dest(d)))
+		wantHits(t, name+": swap", m.Match(ev(event.OpRename, pair[0], dest(pair[1]))), KindMove, KindReplace)
+		if m.Derivatives() != 2 {
+			t.Errorf("%s: %d derivatives, want 2", name, m.Derivatives())
+		}
+		for i, f := range pair {
+			wantHits(t, name+": read "+f, m.Match(ev(event.OpOpen, f+"/in/seed")), KindRead)
+			to := "/private/tmp/stage" + string(rune('0'+i))
+			wantHits(t, name+": move "+f, m.Match(ev(event.OpRename, f, dest(to))), KindMove)
+			wantHits(t, name+": read "+to, m.Match(ev(event.OpOpen, to+"/in/seed")), KindRead)
+		}
+	}
+}
+
+func TestCloningTheHomeFolder(t *testing.T) {
+	m := New(folderBaits())
+	wantHits(t, "clone", m.Match(ev(event.OpClone, "/Users/u", dest("/Users/Shared/x"))), KindCopy, KindCopy)
+	wantHits(t, "read", m.Match(ev(event.OpOpen, "/Users/Shared/x"+seed[len("/Users/u"):])), KindRead)
 }
 
 func TestFoldersThatArentTouched(t *testing.T) {
@@ -134,7 +163,7 @@ func TestFolderMovesKeepTheDerivativeLimit(t *testing.T) {
 
 func TestNeedlesIncludeFoldersThatCanBeMoved(t *testing.T) {
 	m := New([]Bait{{Path: "/Users/u/.aws/old/credentials.bak"}, {Path: "/Users/u/.env"}})
-	want := []string{"/Users/u/.aws", "/Users/u/.aws/old", "/Users/u/.aws/old/credentials.bak", "/Users/u/.env"}
+	want := []string{"/Users/u", "/Users/u/.aws", "/Users/u/.aws/old", "/Users/u/.aws/old/credentials.bak", "/Users/u/.env"}
 	if got := m.Needles(); !slices.Equal(got, want) {
 		t.Errorf("got %v, want %v", got, want)
 	}

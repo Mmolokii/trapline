@@ -96,8 +96,8 @@ type Hit struct {
 
 // MaxDerivatives bounds how many derivatives are tracked, so a process that
 // copies a bait over and over can't grow the daemon's memory without limit.
-// Touching the planted baits is always detected; only copies of copies past
-// the limit go unwatched (and each such copy is itself reported).
+// Past the limit, a new copy or the new path of a moved bait isn't watched,
+// though making it is itself reported. A moved bait is still known by inode.
 const MaxDerivatives = 4096
 
 type devIno struct{ dev, ino uint64 }
@@ -177,15 +177,15 @@ func (m *Matcher) Needles() []string {
 	return slices.Compact(out)
 }
 
-// folders returns the folders p is in whose rename or clone is looked at. Not
-// the top two levels (/Users/name, /private/tmp): a user can't rename those.
+// folders returns the folders p is in whose rename or clone is looked at: all
+// but the top level, like /Users, which is the system's.
 func folders(p string) []string {
 	var out []string
 	for depth, i := 0, 1; i < len(p); i++ {
 		if p[i] != '/' {
 			continue
 		}
-		if depth++; depth >= 3 {
+		if depth++; depth >= 2 {
 			out = append(out, p[:i])
 		}
 	}
@@ -337,15 +337,22 @@ func (m *Matcher) folderHits(e event.Event, src, dst string) []Hit {
 	files, swapped := m.inside(src), []Bait(nil)
 	if e.Op == event.OpClone {
 		kind = KindCopy
-	} else if !strings.EqualFold(src, dst) {
+	} else {
 		// A folder with files in it can't be renamed onto, only swapped
-		// (renamex_np), so what was in dst is in src now.
-		// Unless it is there because a reload found it before this event.
-		swapped = slices.DeleteFunc(m.inside(dst), func(d Bait) bool {
-			return slices.ContainsFunc(files, func(b Bait) bool {
-				return b.Root() == d.Root() && dst+b.Path[len(src):] == d.Path
-			})
-		})
+		// (renamex_np), so what was in dst is in src now. Unless it is there
+		// because a reload found it before this event.
+		arrives := make(map[string]string, len(files))
+		for _, b := range files {
+			arrives[dst+b.Path[len(src):]] = b.Root()
+		}
+		if !strings.EqualFold(src, dst) { // not only a change of case
+			swapped = slices.DeleteFunc(m.inside(dst), func(d Bait) bool { return arrives[d.Path] == d.Root() })
+		}
+		// Both sides are forgotten before either is tracked: they can hold
+		// files of the same names.
+		for _, b := range slices.Concat(files, swapped) {
+			m.forget(b, b.Path)
+		}
 	}
 	hits := m.relocate(e, kind, files, src, dst)
 	return append(hits, m.relocate(e, KindReplace, swapped, dst, src)...)
@@ -376,9 +383,6 @@ func (m *Matcher) relocate(e event.Event, kind Kind, files []Bait, from, to stri
 			h := Hit{Bait: b, Kind: kind, Event: e}
 			h.Event.DestPath = now // this file's, not its folder's
 			hits = append(hits, h)
-		}
-		if kind != KindCopy {
-			m.forget(b, b.Path)
 		}
 		added, untracked := m.track(b, now)
 		hits[i].Added = append(hits[i].Added, added...)

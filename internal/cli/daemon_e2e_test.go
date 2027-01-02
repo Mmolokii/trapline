@@ -10,9 +10,12 @@ package cli
 
 import (
 	"context"
+	"fmt"
 	"os"
 	"os/exec"
 	"path/filepath"
+	"slices"
+	"strings"
 	"testing"
 	"time"
 
@@ -208,19 +211,52 @@ func TestE2EDaemonMovedFolder(t *testing.T) {
 		incidents(6, "two folders were swapped")
 		do("/bin/cat", "one/in/seed.seco")
 		incidents(7, "one of them was read")
+		do("/bin/cat", "electrum-7f3a91/in/seed.seco")
+		incidents(8, "the other was read")
+		do("/bin/mv", "one", "four")
+		incidents(9, "one of them was moved")
+		do("/bin/mv", "electrum-7f3a91", "five")
+		incidents(10, "the other was moved")
 	})
 	run(func(incidents func(uint64, string)) { // knows only the manifest
-		do("/bin/mv", "one", "three")
+		do("/bin/mv", "four", "six")
 		incidents(1, "after a restart, a moved folder was renamed")
-		do("/bin/cat", "three/in/seed.seco")
+		do("/bin/cat", "six/in/seed.seco")
 		incidents(2, "after a restart, a moved decoy was read")
+		do("/bin/cat", "five/in/seed.seco")
+		incidents(3, "after a restart, the other was read")
 	})
+	var got []string
 	if _, err := deps.audit.Read(func(r audit.Record, _ []byte) error {
-		if r.Detection != nil {
-			t.Logf("%s of %s by %s, to %q", r.Detection.Kind, r.Bait, r.Process.SigningID, r.Detection.DestPath)
+		if d := r.Detection; d != nil {
+			got = append(got, strings.TrimSuffix(fmt.Sprintf("%s %s: %s > %s", d.Kind, r.Decoy, r.Bait, d.DestPath), " > "))
 		}
 		return nil
 	}); err != nil {
 		t.Fatal(err)
+	}
+	want := []string{
+		"move exodus: H/exodus-7f3a91/in/seed.seco > H/one/in/seed.seco",
+		"read exodus: H/one/in/seed.seco",
+		"copy exodus: H/one/in/seed.seco > H/two/seed.seco",
+		"read exodus: H/two/seed.seco",
+		"move exodus: H/one/in/seed.seco > H/electrum-7f3a91/in/seed.seco",
+		"replace electrum: H/electrum-7f3a91/in/seed.seco > H/one/in/seed.seco",
+		"read electrum: H/one/in/seed.seco",             // two events for the swap would make this exodus
+		"read electrum: H/electrum-7f3a91/in/seed.seco", // named after its path, where electrum was planted
+		"move electrum: H/one/in/seed.seco > H/four/in/seed.seco",
+		"move electrum: H/electrum-7f3a91/in/seed.seco > H/five/in/seed.seco",
+		"move electrum: H/four/in/seed.seco > H/six/in/seed.seco",
+		"read electrum: H/six/in/seed.seco",
+		"read exodus: H/five/in/seed.seco",
+	}
+	for i := range got {
+		got[i] = strings.ReplaceAll(got[i], home, "H")
+	}
+	t.Logf("recorded:\n%s", strings.Join(got, "\n"))
+	slices.Sort(got) // the two halves of the swap can be recorded in either order
+	slices.Sort(want)
+	if !slices.Equal(got, want) {
+		t.Errorf("want, sorted:\n%s", strings.Join(want, "\n"))
 	}
 }
